@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
-from flask import Flask, Response, abort, redirect, render_template, request
+from flask import Flask, Response, abort, g, redirect, render_template, request
 
 from . import render, sources
 from .config import KEEP_CHOICES, MAX_FEEDS, Settings, validate
@@ -14,6 +14,7 @@ from .picture import KINDS, png
 
 MIN_PASSWORD = 8
 MAX_WRONG, LOCK_SECONDS = 10, 300
+COOKIE, REMEMBER_SECONDS = "paper_login", 90 * 24 * 3600
 
 
 class Guesses:
@@ -36,12 +37,39 @@ class Guesses:
                 self.wrong = {a: self._recent(a) for a in self.wrong if self._recent(a)}
 
 
+class Remember:
+    """Signs the cookie that keeps a browser signed in. A new password makes every old cookie useless."""
+
+    def __init__(self, key_file, password, clock=time.time):
+        if not key_file.exists():
+            key_file.touch(mode=0o600)
+        if not key_file.read_bytes():
+            key_file.write_bytes(random.token_bytes(32))
+        self.key = hmac.digest(key_file.read_bytes(), password.encode(), "sha256")
+        self.clock = clock
+
+    def _sign(self, expires):
+        return hmac.new(self.key, expires.encode(), "sha256").hexdigest()
+
+    def cookie(self):
+        expires = str(int(self.clock()) + REMEMBER_SECONDS)
+        return f"{expires}.{self._sign(expires)}"
+
+    def seconds_left(self, cookie):
+        """0 if the cookie is missing, changed or too old."""
+        expires, _, signature = cookie.partition(".")
+        if not hmac.compare_digest(signature.encode(), self._sign(expires).encode()):
+            return 0
+        return max(0, int(expires) - int(self.clock()))
+
+
 def create_app(press):
     if not press.secrets.password:
         raise SystemExit("Set PAPER_PASSWORD in .env first. The paper can contain private mail.")
     if len(press.secrets.password) < MIN_PASSWORD:
         raise SystemExit(f"PAPER_PASSWORD is too short. Use at least {MIN_PASSWORD} characters.")
     app, guesses = Flask(__name__), Guesses()
+    remember = Remember(press.settings_file.parent / "login.key", press.secrets.password)
     app.config["MAX_CONTENT_LENGTH"] = 64_000
     token = random.token_urlsafe(32)
 
@@ -49,14 +77,17 @@ def create_app(press):
     def guard():
         if request.path == "/health":
             return None
-        address = request.remote_addr or ""
-        if guesses.blocked(address):
-            return Response("Too many wrong passwords. Wait five minutes and try again.", 429, {"Retry-After": str(LOCK_SECONDS)})
-        given = (request.authorization.password or "") if request.authorization else ""
-        if not hmac.compare_digest(given.encode(), press.secrets.password.encode()):
-            if given:  # browsers always ask once without a password
-                guesses.add(address)
-            return Response("Enter any user name and the password from PAPER_PASSWORD.", 401, {"WWW-Authenticate": 'Basic realm="Morning Paper"'})
+        left = remember.seconds_left(request.cookies.get(COOKIE, ""))
+        if not left:
+            address = request.remote_addr or ""
+            if guesses.blocked(address):
+                return Response("Too many wrong passwords. Wait five minutes and try again.", 429, {"Retry-After": str(LOCK_SECONDS)})
+            given = (request.authorization.password or "") if request.authorization else ""
+            if not hmac.compare_digest(given.encode(), press.secrets.password.encode()):
+                if given:  # browsers always ask once without a password
+                    guesses.add(address)
+                return Response("Enter any user name and the password from PAPER_PASSWORD.", 401, {"WWW-Authenticate": 'Basic realm="Morning Paper"'})
+        g.renew = left < REMEMBER_SECONDS / 2  # also true right after the password was typed
         # The page token stops other websites from submitting these forms for you.
         if request.method == "POST" and not hmac.compare_digest(request.form.get("token", "").encode(), token.encode()):
             abort(400, "This page is out of date. Go back, reload it and try again.")
@@ -68,6 +99,9 @@ def create_app(press):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
+        if g.get("renew"):
+            https = request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
+            response.set_cookie(COOKIE, remember.cookie(), max_age=REMEMBER_SECONDS, httponly=True, samesite="Lax", secure=https)
         return response
 
     def page(name, status=200, **values):

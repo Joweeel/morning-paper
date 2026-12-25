@@ -8,7 +8,7 @@ from morning_paper import mailer, press, sources
 from morning_paper.config import Secrets
 from morning_paper.press import Press
 from morning_paper.sample import sample_edition
-from morning_paper.web import MAX_WRONG, Guesses, create_app
+from morning_paper.web import MAX_WRONG, REMEMBER_SECONDS, Guesses, Remember, create_app
 
 from .test_text_config import FORM
 
@@ -180,3 +180,40 @@ def test_health_notices_a_stuck_clock(client, paper):
     assert client.get("/health").status_code == 200
     paper.last_check -= 1000
     assert client.get("/health").status_code == 503
+
+
+def test_browser_stays_signed_in_until_the_password_changes(client, paper, tmp_path):
+    first = client.get("/settings", headers=AUTH)
+    assert "HttpOnly" in first.headers["Set-Cookie"] and "long-enough" not in first.headers["Set-Cookie"]
+    again = client.get("/settings")  # no password this time
+    assert again.status_code == 200 and "Set-Cookie" not in again.headers
+    cookie = client.get_cookie("paper_login").value
+    restarted = create_app(paper).test_client()
+    restarted.set_cookie("paper_login", cookie)
+    assert restarted.get("/settings").status_code == 200
+    changed = create_app(Press(tmp_path, Secrets(password="another-one"))).test_client()
+    changed.set_cookie("paper_login", cookie)
+    assert changed.get("/settings").status_code == 401
+
+
+def test_signed_in_browser_still_needs_the_page_token(client):
+    client.get("/settings", headers=AUTH)
+    assert client.post("/print").status_code == 400
+
+
+def test_fake_and_old_login_cookies_are_refused(client, tmp_path):
+    clock = [1000]
+    remember = Remember(tmp_path / "login.key", "long-enough", lambda: clock[0])
+    good = remember.cookie()
+    assert remember.seconds_left(good) == REMEMBER_SECONDS
+    clock[0] += REMEMBER_SECONDS
+    assert remember.seconds_left(good) == 0
+    for bad in ("", "x", "9999999999.", "9999999999." + good.split(".")[1], "\u00e9.\u00e9"):
+        assert remember.seconds_left(bad) == 0
+    client.set_cookie("paper_login", "9999999999.abc")
+    assert client.get("/settings").status_code == 401
+
+
+def test_cookie_is_https_only_behind_an_https_proxy(client):
+    r = client.get("/settings", headers={**AUTH, "X-Forwarded-Proto": "https"})
+    assert "Secure" in r.headers["Set-Cookie"]

@@ -76,7 +76,7 @@ After you change `.env`, run `docker compose up -d` again. Changes on the settin
 
 | Setting | What it is |
 |---|---|
-| `PAPER_PASSWORD` | Required. The password for the website, at least 8 characters. |
+| `PAPER_PASSWORD` | Required. The password for the website, at least 8 characters. Each browser stays signed in for 90 days. Changing the password signs every browser out. |
 | `INBOX_1_LABEL` | The name shown under each story, such as `Personal inbox`. |
 | `INBOX_1_HOST` | The IMAP server. The default is `imap.gmail.com`. |
 | `INBOX_1_USER`, `INBOX_1_PASSWORD` | The mail login. Add more inboxes with `INBOX_2_` up to `INBOX_5_`. |
