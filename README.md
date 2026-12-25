@@ -45,7 +45,7 @@ A clock inside the app checks every 30 seconds whether today's paper is due. If 
 1. Download the project and go into its folder.
 
    ```sh
-   git clone <this repository's address> morning-paper
+   git clone https://github.com/Joweeel/morning-paper.git
    cd morning-paper
    ```
 
@@ -56,13 +56,15 @@ A clock inside the app checks every 30 seconds whether today's paper is due. If 
    chmod 600 .env
    ```
 
-3. Open `.env` in a text editor and set `PAPER_PASSWORD`. The app will not start without it. Fill in the other lines you want; the next section explains them.
+3. Open `.env` in a text editor and set `PAPER_PASSWORD` to at least 8 characters. The app will not start without it. Fill in the other lines you want; the next section explains them.
 
 4. Start the app.
 
    ```sh
-   docker compose up -d --build
+   docker compose up -d
    ```
+
+   This downloads a ready-made image for PCs and for 64-bit ARM boards such as the Raspberry Pi. To build it yourself instead, run `docker compose up -d --build`.
 
 5. Open `http://YOUR-SERVER:8095` in a browser. Type any user name and your password.
 
@@ -74,7 +76,7 @@ After you change `.env`, run `docker compose up -d` again. Changes on the settin
 
 | Setting | What it is |
 |---|---|
-| `PAPER_PASSWORD` | Required. The password for the website. |
+| `PAPER_PASSWORD` | Required. The password for the website, at least 8 characters. |
 | `INBOX_1_LABEL` | The name shown under each story, such as `Personal inbox`. |
 | `INBOX_1_HOST` | The IMAP server. The default is `imap.gmail.com`. |
 | `INBOX_1_USER`, `INBOX_1_PASSWORD` | The mail login. Add more inboxes with `INBOX_2_` up to `INBOX_5_`. |
@@ -94,6 +96,7 @@ After you change `.env`, run `docker compose up -d` again. Changes on the settin
 | Name | The title at the top of the paper. |
 | Theme | Light newsprint or dark. Past issues change too. |
 | Prints at, Time zone | When the paper is made, such as 8:00 AM in `America/New_York`. |
+| Keep past issues | Forever, or delete them after 30 days, 90 days or a year. |
 | Mail summaries | No AI, Claude, or free or other AI. See below. |
 | Skip Promotions and Social | Leaves out mail that Gmail sorts into those tabs. On by default. Mail in Spam is never read. |
 | ZIP or postal code, Country code, Units | Where the forecast is for. |
@@ -106,7 +109,7 @@ After you change `.env`, run `docker compose up -d` again. Changes on the settin
 |---|---|---|
 | Headlines | The original subject lines | Short headlines written from the message |
 | Lead story | Picked by words such as "due" or "security alert" | Picked by reading the messages |
-| Where mail text goes | It stays on your server | The sender, subject and up to 1,500 characters of up to 25 messages per inbox go to Anthropic with each issue |
+| Where mail text goes | It stays on your server | The sender, subject and up to 1,500 characters of up to 30 messages per inbox go to Anthropic with each issue |
 | Cost | Free | Roughly 5 to 20 US cents a month with one issue a day. This is an estimate, so check your usage in the Console. |
 
 The Claude option uses `claude-haiku-5-5`. Only mail is sent. News, weather and calendar events never are. If the AI cannot be reached, that day's paper uses the no-AI version and says so.
@@ -129,8 +132,9 @@ AI summaries can be wrong. Each story shows its real inbox and sender, and Gmail
 
 - The app opens your inbox read-only and does not mark mail as read. A Gmail app password itself allows more than reading, so protect `.env`.
 - Links, sign-in codes and card-length numbers are removed from mail before it is saved or sent to Claude. The filter is simple and can miss some.
-- Saved issues contain parts of your mail and calendar. They are plain files in the `paper-data` Docker volume.
-- Keep the app on your home network or a VPN. The password is sent without encryption unless you put the app behind an HTTPS proxy such as Nginx Proxy Manager or Caddy.
+- Saved issues contain parts of your mail and calendar. They are plain files in the `paper-data` Docker volume. **Keep past issues** in the settings can delete old ones for you.
+- Ten wrong passwords from one address block it for five minutes. See [SECURITY.md](SECURITY.md) for more, and for how to report a problem.
+- Keep the app on your home network or a VPN. Do not open its port to the internet. The password is sent without encryption unless you put the app behind an HTTPS proxy such as Nginx Proxy Manager or Caddy.
 - Your postal code goes to [Open-Meteo](https://open-meteo.com/), which is free for non-commercial use.
 - Text from mail and feeds is treated as untrusted. It is shown as plain text, and Claude gets no tools, so a message cannot make it act.
 
@@ -139,7 +143,8 @@ AI summaries can be wrong. Each story shows its real inbox and sender, and Gmail
 | Problem | What to try |
 |---|---|
 | The page does not open | Run `docker compose ps`, then `docker compose logs`. If the port is taken, change `8095` in `compose.yaml`. |
-| The container keeps restarting | `PAPER_PASSWORD` is probably empty. The log will say so. |
+| The container keeps restarting | `PAPER_PASSWORD` is probably empty or shorter than 8 characters. The log will say so. |
+| "Too many wrong passwords" | Wait five minutes, or restart the app. |
 | "Personal inbox could not be read" | Check the user and app password. Look in the log for the kind of error. |
 | A news source shows nothing | Use the site's RSS address, not its home page. Some old feeds still open but stopped updating. For The Wall Street Journal, `https://feeds.content.dowjones.io/public/rss/RSSWorldNews` works. |
 | "Weather could not be read" | Check the postal code and the two-letter country code. |
@@ -149,7 +154,7 @@ AI summaries can be wrong. Each story shows its real inbox and sender, and Gmail
 ## Update, back up, remove
 
 ```sh
-git pull && docker compose up -d --build                # update
+git pull && docker compose pull && docker compose up -d   # update
 docker compose cp morning-paper:/data ./paper-backup    # back up settings and issues
 docker compose down                                     # stop, but keep your papers
 ```
