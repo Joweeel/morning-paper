@@ -1,12 +1,13 @@
 """Settings come from the settings page. Secrets come only from environment variables."""
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 MAX_FEEDS = 5
+KEEP_CHOICES = {"0": "Forever", "30": "30 days", "90": "90 days", "365": "1 year"}
 # People paste a paper's home page, so these are swapped for its feed. AP has no public feed, so Google News lists its stories.
 HOME_PAGES = {
     "apnews.com": "https://news.google.com/rss/search?q=site:apnews.com+when:1d&hl=en-US&gl=US&ceid=US:en",
@@ -29,6 +30,7 @@ class Settings:
     email_on: bool = False
     email_to: str = ""
     feeds: list = field(default_factory=list)
+    keep_days: int = 0  # 0 keeps every issue
 
 
 @dataclass(frozen=True)
@@ -83,7 +85,11 @@ class Secrets:
 
 def load(path):
     path = Path(path)
-    return Settings(**json.loads(path.read_text(encoding="utf-8"))) if path.exists() else None
+    if not path.exists():
+        return None
+    # Ignore settings this version does not know, so moving between versions never stops the app.
+    known = {f.name for f in fields(Settings)}
+    return Settings(**{k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if k in known})
 
 
 def save(path, settings):
@@ -134,7 +140,8 @@ def validate(form):
     s = Settings(title=get("title"), theme=get("theme"), writer=get("writer"),
                  skip_promos=bool(get("skip_promos")), country=get("country").upper(),
                  postal_code=get("postal_code"), units=get("units"), time=get("time"), timezone=get("timezone"),
-                 email_on=bool(get("email_on")), email_to=get("email_to"), feeds=feeds)
+                 email_on=bool(get("email_on")), email_to=get("email_to"), feeds=feeds,
+                 keep_days=int(get("keep_days")) if get("keep_days") in KEEP_CHOICES else 0)
     check(0 < len(s.title) <= 40, "The paper needs a name of 1 to 40 characters.")
     check(s.theme in ("light", "dark"), "Pick the light or dark theme.")
     check(s.writer in ("none", "claude", "other"), "Pick who writes the mail summaries.")

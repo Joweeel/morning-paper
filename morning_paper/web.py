@@ -1,20 +1,47 @@
 """The website: today's paper, the archive and the settings page."""
 import hmac
 import secrets as random
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 from flask import Flask, Response, abort, redirect, render_template, request
 
 from . import render, sources
-from .config import MAX_FEEDS, Settings, validate
+from .config import KEEP_CHOICES, MAX_FEEDS, Settings, validate
 from .picture import KINDS, png
+
+MIN_PASSWORD = 8
+MAX_WRONG, LOCK_SECONDS = 10, 300
+
+
+class Guesses:
+    """Counts wrong passwords from each address, to stop programs that guess them."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock, self.wrong, self.lock = clock, {}, threading.Lock()
+
+    def _recent(self, address):
+        return [t for t in self.wrong.get(address, []) if self.clock() - t < LOCK_SECONDS]
+
+    def blocked(self, address):
+        with self.lock:
+            return len(self._recent(address)) >= MAX_WRONG
+
+    def add(self, address):
+        with self.lock:
+            self.wrong[address] = self._recent(address) + [self.clock()]
+            if len(self.wrong) > 1000:  # forget addresses that have gone quiet
+                self.wrong = {a: self._recent(a) for a in self.wrong if self._recent(a)}
 
 
 def create_app(press):
     if not press.secrets.password:
         raise SystemExit("Set PAPER_PASSWORD in .env first. The paper can contain private mail.")
-    app = Flask(__name__)
+    if len(press.secrets.password) < MIN_PASSWORD:
+        raise SystemExit(f"PAPER_PASSWORD is too short. Use at least {MIN_PASSWORD} characters.")
+    app, guesses = Flask(__name__), Guesses()
     app.config["MAX_CONTENT_LENGTH"] = 64_000
     token = random.token_urlsafe(32)
 
@@ -22,8 +49,13 @@ def create_app(press):
     def guard():
         if request.path == "/health":
             return None
+        address = request.remote_addr or ""
+        if guesses.blocked(address):
+            return Response("Too many wrong passwords. Wait five minutes and try again.", 429, {"Retry-After": str(LOCK_SECONDS)})
         given = (request.authorization.password or "") if request.authorization else ""
         if not hmac.compare_digest(given.encode(), press.secrets.password.encode()):
+            if given:  # browsers always ask once without a password
+                guesses.add(address)
             return Response("Enter any user name and the password from PAPER_PASSWORD.", 401, {"WWW-Authenticate": 'Basic realm="Morning Paper"'})
         # The page token stops other websites from submitting these forms for you.
         if request.method == "POST" and not hmac.compare_digest(request.form.get("token", "").encode(), token.encode()):
@@ -49,11 +81,11 @@ def create_app(press):
 
     def settings_page(settings, errors=(), status=200, saved=False):
         feeds = settings.feeds + [{"name": "", "url": ""}] * (MAX_FEEDS - len(settings.feeds))
-        return page("settings.html", status, s=settings, feeds=feeds, errors=errors, saved=saved, k=press.secrets)
+        return page("settings.html", status, s=settings, feeds=feeds, errors=errors, saved=saved, k=press.secrets, keep=KEEP_CHOICES)
 
     @app.get("/health")
     def health():
-        return "ok"
+        return ("ok", 200) if press.healthy() else ("the clock has stopped", 503)
 
     @app.get("/")
     def today():

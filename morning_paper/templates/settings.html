@@ -10,6 +10,10 @@
 <div class="row"><div><label for="time">Prints at</label><input type="time" id="time" name="time" required value="{{ s.time }}"></div>
 <div><label for="timezone">Time zone</label><input type="text" id="timezone" name="timezone" required value="{{ s.timezone }}"></div></div>
 
+<label for="keep_days">Keep past issues</label><select id="keep_days" name="keep_days">
+{% for days, words in keep.items() %}<option value="{{ days }}" {{ 'selected' if s.keep_days == days|int }}>{{ words }}</option>{% endfor %}</select>
+<p class="soft">Issues contain parts of your mail. Older ones are deleted for good when the next paper prints.</p>
+
 <h2>Mail summaries</h2>
 <label class="pick"><input type="radio" name="writer" value="none" {{ 'checked' if s.writer == 'none' }}> <b>No AI.</b> Shows each subject and the first lines. Mail text stays on this server.</label>
 <label class="pick"><input type="radio" name="writer" value="claude" {{ 'checked' if s.writer == 'claude' }}> <b>Claude.</b> Writes headlines and picks the lead story. Sends the sender, subject and text of your unread mail to Anthropic, and is billed to your API key.</label>

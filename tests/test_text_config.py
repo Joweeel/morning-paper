@@ -80,3 +80,13 @@ def test_known_home_pages_become_feeds():
     feed = lambda url: validate({**FORM, "feed_url_1": url})[0].feeds[0]["url"]
     assert "site:apnews.com" in feed("https://apnews.com") and feed("https://www.theguardian.com/").endswith("/us-news/rss")
     assert feed("https://www.theguardian.com/science/rss") == "https://www.theguardian.com/science/rss"
+
+
+def test_settings_from_another_version_still_load(tmp_path):
+    (tmp_path / "s.json").write_text('{"title": "Old", "retired_setting": 1}', encoding="utf-8")
+    assert load(tmp_path / "s.json").title == "Old" and load(tmp_path / "s.json").keep_days == 0
+
+
+def test_keep_days_takes_only_listed_choices():
+    assert validate({**FORM, "keep_days": "90"})[0].keep_days == 90
+    assert validate({**FORM, "keep_days": "-5"})[0].keep_days == 0

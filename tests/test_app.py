@@ -8,11 +8,11 @@ from morning_paper import mailer, press, sources
 from morning_paper.config import Secrets
 from morning_paper.press import Press
 from morning_paper.sample import sample_edition
-from morning_paper.web import create_app
+from morning_paper.web import MAX_WRONG, Guesses, create_app
 
 from .test_text_config import FORM
 
-AUTH = {"Authorization": "Basic " + base64.b64encode(b"reader:pw").decode()}
+AUTH = {"Authorization": "Basic " + base64.b64encode(b"reader:long-enough").decode()}
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def paper(tmp_path, monkeypatch, now):
         return {**sample_edition(), "date": when.date().isoformat(), "number": number, "volume": volume}
     monkeypatch.setattr(press.edition, "build", build)
     monkeypatch.setattr(sources, "feed_problem", lambda source, when: None)
-    return Press(tmp_path, Secrets(password="pw"))
+    return Press(tmp_path, Secrets(password="long-enough"))
 
 
 @pytest.fixture
@@ -132,3 +132,51 @@ def test_mail_stories_have_an_open_email_link(client):
     e = sample_edition()
     e["lead"]["link"] = "https://mail.google.com/mail/u/?authuser=me#all/1"
     assert "Open email" in render.html(e, "light", "p.png")
+
+
+def test_short_passwords_are_refused(tmp_path):
+    with pytest.raises(SystemExit):
+        create_app(Press(tmp_path, Secrets(password="short")))
+
+
+def test_guessing_the_password_is_stopped(client):
+    wrong = {"Authorization": "Basic " + base64.b64encode(b"reader:guess").decode()}
+    for _ in range(MAX_WRONG * 2):
+        assert client.get("/").status_code == 401  # no password sent, so not a guess
+    for _ in range(MAX_WRONG):
+        assert client.get("/settings", headers=wrong).status_code == 401
+    assert client.get("/settings", headers=AUTH).status_code == 429
+    assert client.get("/settings", headers=AUTH, environ_base={"REMOTE_ADDR": "10.0.0.9"}).status_code == 200
+    assert client.get("/health").status_code == 200
+
+
+def test_a_block_ends_after_a_while():
+    clock = [0]
+    g = Guesses(lambda: clock[0])
+    for _ in range(MAX_WRONG):
+        g.add("a")
+    assert g.blocked("a") and not g.blocked("b")
+    clock[0] = 301
+    assert not g.blocked("a")
+
+
+def test_old_issues_are_deleted_and_numbers_go_on(paper, settings, now):
+    paper.save_settings(replace(settings, keep_days=30))
+    for days in (0, 1, 40):
+        assert paper.tick(now + timedelta(days=days))
+    assert [paper.issue(d)["number"] for d in paper.dates()] == [3]
+
+
+def test_every_issue_is_kept_by_default(paper, settings, now):
+    paper.save_settings(settings)
+    for days in (0, 400):
+        paper.tick(now + timedelta(days=days))
+    assert [(i["number"], i["volume"]) for i in map(paper.issue, paper.dates())] == [(2, 3), (1, 1)]
+
+
+def test_health_notices_a_stuck_clock(client, paper):
+    import time
+    paper.last_check = time.monotonic()
+    assert client.get("/health").status_code == 200
+    paper.last_check -= 1000
+    assert client.get("/health").status_code == 503
