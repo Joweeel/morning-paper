@@ -1,4 +1,5 @@
 FROM python:3.13-slim
+LABEL org.opencontainers.image.source=https://github.com/Joweeel/morning-paper org.opencontainers.image.licenses=MIT
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOST=0.0.0.0 DATA_DIR=/data
 WORKDIR /app
 COPY requirements.txt .

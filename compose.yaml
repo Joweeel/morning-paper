@@ -1,6 +1,7 @@
 services:
   morning-paper:
-    build: .
+    image: ghcr.io/joweeel/morning-paper:latest
+    build: .   # used only if you run `docker compose build`
     container_name: morning-paper
     restart: unless-stopped
     env_file: .env
@@ -9,6 +10,10 @@ services:
     volumes:
       - paper-data:/data
     mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "3"}
     cpus: 0.5
     read_only: true
     tmpfs: [/tmp]
