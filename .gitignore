@@ -1,0 +1,11 @@
+# Secrets and private papers
+.env
+data/
+
+# Private planning notes
+BRIEF.md
+
+.venv/
+samples/
+__pycache__/
+.pytest_cache/

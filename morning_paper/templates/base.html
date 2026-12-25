@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{% endblock %}</title>
+<style>
+body { margin:0; background:{{ c.bg }}; color:{{ c.ink }}; font:16px/24px Georgia,serif; color-scheme:{{ 'dark' if c.bg == '#141413' else 'light' }}; }
+main { max-width:640px; margin:20px auto; padding:24px; background:{{ c.paper }}; }
+h1 { font-size:34px; line-height:40px; margin:0 0 12px; border-bottom:3px double {{ c.rule }}; padding-bottom:10px; }
+h2 { font-size:20px; margin:28px 0 4px; }
+p { margin:4px 0 12px; } a { color:inherit; } small, .soft { color:{{ c.soft }}; font-size:14px; line-height:20px; }
+label { display:block; margin:12px 0 4px; font-weight:bold; }
+label.pick { font-weight:normal; margin:8px 0; }
+input[type=text], input[type=email], input[type=url], input[type=time], select { width:100%; box-sizing:border-box; padding:8px; font:inherit; color:inherit; background:{{ c.bg }}; border:1px solid {{ c.hair }}; }
+.row { display:flex; gap:12px; } .row > * { flex:1; min-width:0; } .row > .wide { flex:2; }
+main button { margin-top:24px; padding:10px 22px; font:inherit; font-weight:bold; color:{{ c.paper }}; background:{{ c.ink }}; border:0; cursor:pointer; }
+.errors { border:2px solid {{ c.rule }}; padding:10px 14px; margin-bottom:12px; } .errors p { margin:2px 0; }
+li { margin:8px 0; }
+@media (max-width:520px) { main { margin:12px 0; padding:18px; } }
+</style></head><body>{% include "nav.html" %}<main>{% block body %}{% endblock %}</main></body></html>

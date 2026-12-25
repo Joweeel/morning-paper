@@ -1,0 +1,19 @@
+services:
+  morning-paper:
+    build: .
+    container_name: morning-paper
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8095:8080"   # change 8095 if another app already uses it
+    volumes:
+      - paper-data:/data
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  paper-data:

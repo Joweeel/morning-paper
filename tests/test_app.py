@@ -1,0 +1,134 @@
+import base64
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from morning_paper import mailer, press, sources
+from morning_paper.config import Secrets
+from morning_paper.press import Press
+from morning_paper.sample import sample_edition
+from morning_paper.web import create_app
+
+from .test_text_config import FORM
+
+AUTH = {"Authorization": "Basic " + base64.b64encode(b"reader:pw").decode()}
+
+
+@pytest.fixture
+def paper(tmp_path, monkeypatch, now):
+    def build(settings, secrets, when, number, volume):
+        return {**sample_edition(), "date": when.date().isoformat(), "number": number, "volume": volume}
+    monkeypatch.setattr(press.edition, "build", build)
+    monkeypatch.setattr(sources, "feed_problem", lambda source, when: None)
+    return Press(tmp_path, Secrets(password="pw"))
+
+
+@pytest.fixture
+def client(paper):
+    return create_app(paper).test_client()
+
+
+def token(client):
+    page = client.get("/settings", headers=AUTH).text
+    return page.split('name="token" value="')[1].split('"')[0]
+
+
+def test_password_is_required_everywhere(client):
+    for path in ("/", "/settings", "/archive", "/issue/2026-12-25", "/picture/clear.png"):
+        assert client.get(path).status_code == 401
+    assert client.get("/health").status_code == 200
+
+
+def test_app_refuses_to_start_without_a_password(tmp_path):
+    with pytest.raises(SystemExit):
+        create_app(Press(tmp_path, Secrets(password="")))
+
+
+def test_first_visit_goes_to_settings(client):
+    assert client.get("/", headers=AUTH).location == "/settings"
+
+
+def test_save_print_read_and_switch_theme(client):
+    t = token(client)
+    assert client.post("/settings", headers=AUTH, data={**FORM, "token": t}).status_code == 302
+    assert client.post("/print", headers=AUTH, data={"token": t}).status_code == 302
+    page = client.get("/", headers=AUTH)
+    assert "PACKAGE HELD" in page.text and "#1f1f1e" in page.text
+    client.post("/settings", headers=AUTH, data={**FORM, "theme": "light", "token": t})
+    assert "#1f1f1e" not in client.get("/", headers=AUTH).text
+    assert "default-src 'none'" in page.headers["Content-Security-Policy"]
+
+
+def test_posts_need_the_page_token(client):
+    assert client.post("/settings", headers=AUTH, data=FORM).status_code == 400
+    assert client.post("/print", headers=AUTH).status_code == 400
+
+
+def test_bad_settings_show_a_message_and_keep_input(client):
+    r = client.post("/settings", headers=AUTH, data={**FORM, "time": "99:99", "title": "<b>x", "token": token(client)})
+    assert r.status_code == 400 and "99:99" in r.text and "<b>x" not in r.text
+
+
+@pytest.mark.parametrize("extra,name", [({"writer": "claude"}, "ANTHROPIC_API_KEY"), ({"writer": "other"}, "AI_API_KEY"),
+                                        ({"email_on": "on", "email_to": "a@example.com"}, "SMTP_USER")])
+def test_option_without_its_key_is_explained_and_the_rest_is_saved(client, paper, extra, name):
+    r = client.post("/settings", headers=AUTH, data={**FORM, **extra, "token": token(client)})
+    assert r.status_code == 200 and name in r.text and "Settings saved" in r.text
+    saved = paper.settings
+    assert len(saved.feeds) == 1 and saved.writer == "none" and not saved.email_on
+
+
+def test_feed_problem_is_shown_when_saving(client, paper, monkeypatch):
+    monkeypatch.setattr(sources, "feed_problem", lambda source, when: "is not a feed")
+    r = client.post("/settings", headers=AUTH, data={**FORM, "token": token(client)})
+    assert "Gazette is not a feed" in r.text and paper.settings.feeds
+
+
+def test_issue_dates_cannot_be_paths(client):
+    for bad in ("..%2f..%2fsettings", "nope", "2026-13-40", "2026-12-24"):
+        assert client.get(f"/issue/{bad}", headers=AUTH).status_code == 404
+
+
+def test_prints_once_a_day_after_delivery_time(paper, settings, now):
+    assert not paper.tick(now)  # not set up yet
+    paper.save_settings(settings)
+    assert not paper.tick(now - timedelta(minutes=1))
+    assert paper.tick(now)
+    assert not paper.tick(now + timedelta(hours=3))
+    assert paper.tick(now + timedelta(days=1))
+    assert [paper.issue(d)["number"] for d in paper.dates()] == [2, 1]
+
+
+def test_reprinting_keeps_the_issue_number(paper, settings, now):
+    paper.save_settings(settings)
+    paper.print_issue(now)
+    assert paper.print_issue(now)["number"] == 1
+
+
+def test_email_failure_keeps_the_issue(paper, settings, now, monkeypatch):
+    paper.save_settings(replace(settings, email_on=True, email_to="a@example.com"))
+    def down(*a): raise OSError("password in here")
+    monkeypatch.setattr(mailer, "send", down)
+    assert paper.tick(now)
+    issue = paper.issue("2026-12-25")
+    assert any("email" in m.lower() for m in issue["missing"]) and "password" not in str(issue["missing"])
+
+
+def test_email_has_text_html_and_picture():
+    m = mailer.message(sample_edition(), "light", "from@example.com", "to@example.com", b"\x89PNG")
+    types = [p.get_content_type() for p in m.walk()]
+    assert "text/plain" in types and "text/html" in types and "image/png" in types
+    assert "cid:picture" in m.get_body(("html",)).get_content()
+
+
+def test_save_and_print_makes_a_new_issue(client, paper):
+    r = client.post("/settings", headers=AUTH, data={**FORM, "skip_promos": "on", "print": "1", "token": token(client)})
+    assert r.status_code == 302 and paper.dates() and paper.settings.skip_promos
+
+
+def test_mail_stories_have_an_open_email_link(client):
+    from morning_paper import render
+    e = sample_edition()
+    e["lead"]["link"] = "https://mail.google.com/mail/u/?authuser=me#all/1"
+    assert "Open email" in render.html(e, "light", "p.png")

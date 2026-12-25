@@ -1,0 +1,151 @@
+"""Settings come from the settings page. Secrets come only from environment variables."""
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+MAX_FEEDS = 5
+# People paste a paper's home page, so these are swapped for its feed. AP has no public feed, so Google News lists its stories.
+HOME_PAGES = {
+    "apnews.com": "https://news.google.com/rss/search?q=site:apnews.com+when:1d&hl=en-US&gl=US&ceid=US:en",
+    "theguardian.com": "https://www.theguardian.com/us-news/rss",
+    "wsj.com": "https://feeds.content.dowjones.io/public/rss/RSSWorldNews",
+}
+
+
+@dataclass(frozen=True)
+class Settings:
+    title: str = "The Morning Paper"
+    theme: str = "light"
+    writer: str = "none"
+    skip_promos: bool = True
+    country: str = "US"
+    postal_code: str = ""
+    units: str = "fahrenheit"
+    time: str = "08:00"
+    timezone: str = "America/New_York"
+    email_on: bool = False
+    email_to: str = ""
+    feeds: list = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Inbox:
+    label: str
+    host: str
+    user: str
+    password: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Secrets:
+    password: str = field(default="", repr=False)
+    inboxes: list = field(default_factory=list)
+    calendars: list = field(default_factory=list, repr=False)
+    anthropic_key: str = field(default="", repr=False)
+    ai_url: str = ""
+    ai_key: str = field(default="", repr=False)
+    ai_model: str = ""
+    ai_ready: bool = False
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = field(default="", repr=False)
+
+    @property
+    def ai_host(self):
+        return urlsplit(self.ai_url).hostname or ""
+
+    @classmethod
+    def from_env(cls, env):
+        inboxes, calendars = [], []
+        for n in range(1, 6):
+            user, password = env.get(f"INBOX_{n}_USER"), env.get(f"INBOX_{n}_PASSWORD")
+            if user and password:
+                inboxes.append(Inbox(env.get(f"INBOX_{n}_LABEL") or f"Inbox {n}",
+                                     env.get(f"INBOX_{n}_HOST") or "imap.gmail.com", user, password))
+            if env.get(f"CALENDAR_{n}_URL"):
+                calendars.append(env[f"CALENDAR_{n}_URL"])
+        smtp_host = env.get("SMTP_HOST") or "smtp.gmail.com"
+        smtp_user, smtp_password = env.get("SMTP_USER", ""), env.get("SMTP_PASSWORD", "")
+        if not smtp_user and smtp_host == "smtp.gmail.com" and inboxes and inboxes[0].host == "imap.gmail.com":
+            smtp_user, smtp_password = inboxes[0].user, inboxes[0].password  # one Gmail app password does both jobs
+        return cls(password=env.get("PAPER_PASSWORD", ""), inboxes=inboxes, calendars=calendars,
+                   anthropic_key=env.get("ANTHROPIC_API_KEY", ""),
+                   ai_url=(env.get("AI_BASE_URL") or "https://api.groq.com/openai/v1").rstrip("/"),
+                   ai_key=env.get("AI_API_KEY", ""), ai_model=env.get("AI_MODEL") or "openai/gpt-oss-120b",
+                   ai_ready=bool(env.get("AI_API_KEY") or env.get("AI_BASE_URL")),
+                   smtp_host=smtp_host, smtp_port=int(env.get("SMTP_PORT") or 587),
+                   smtp_user=smtp_user, smtp_password=smtp_password)
+
+
+def load(path):
+    path = Path(path)
+    return Settings(**json.loads(path.read_text(encoding="utf-8"))) if path.exists() else None
+
+
+def save(path, settings):
+    write_json(path, asdict(settings))
+
+
+def write_json(path, data):
+    """Writes to a temporary file first, so a crash cannot leave half a file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    temp.replace(path)
+
+
+def is_web_url(url):
+    try:
+        parts = urlsplit(url)
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
+def feed_address(url):
+    """Swaps a known paper's home page for its feed. Any other address is kept."""
+    if not is_web_url(url):
+        return url
+    parts = urlsplit(url)
+    home = parts.path in ("", "/") and not parts.query
+    return HOME_PAGES.get(parts.hostname.removeprefix("www."), url) if home else url
+
+
+def validate(form):
+    """Checks the settings form. Returns the settings and a list of problems."""
+    get = lambda key: str(form.get(key, "")).strip()
+    errors = []
+
+    def check(ok, message):
+        if not ok:
+            errors.append(message)
+
+    feeds = []
+    for n in range(1, MAX_FEEDS + 1):
+        url = feed_address(get(f"feed_url_{n}"))
+        if url:
+            check(is_web_url(url), f"News source {n} needs a web address that starts with https:// or http://.")
+            feeds.append({"name": get(f"feed_name_{n}")[:60] or f"Source {n}", "url": url})
+    s = Settings(title=get("title"), theme=get("theme"), writer=get("writer"),
+                 skip_promos=bool(get("skip_promos")), country=get("country").upper(),
+                 postal_code=get("postal_code"), units=get("units"), time=get("time"), timezone=get("timezone"),
+                 email_on=bool(get("email_on")), email_to=get("email_to"), feeds=feeds)
+    check(0 < len(s.title) <= 40, "The paper needs a name of 1 to 40 characters.")
+    check(s.theme in ("light", "dark"), "Pick the light or dark theme.")
+    check(s.writer in ("none", "claude", "other"), "Pick who writes the mail summaries.")
+    check(re.fullmatch(r"[A-Z]{2}", s.country), "The country must be a two-letter code, such as US.")
+    check(re.fullmatch(r"[A-Za-z0-9 -]{0,12}", s.postal_code), "The ZIP or postal code can only use letters, numbers, spaces and dashes.")
+    check(s.units in ("fahrenheit", "celsius"), "Pick Fahrenheit or Celsius.")
+    check(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", s.time), f"The delivery time {s.time} is not valid. Use 24-hour time, such as 08:00.")
+    try:
+        ZoneInfo(s.timezone)
+    except Exception:
+        errors.append("The time zone is not valid. Use a name such as America/New_York.")
+    if s.email_on or s.email_to:
+        check(re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+", s.email_to), "The delivery email address is not valid.")
+    return s, errors

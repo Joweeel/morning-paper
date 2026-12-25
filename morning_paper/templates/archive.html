@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}Archive{% endblock %}
+{% block body %}<h1>Archive</h1>
+{% if issues %}<ul>{% for i, day in issues %}<li><a href="/issue/{{ i.date }}">{{ day }}</a><br><span class="soft">{{ i.lead.headline if i.lead else "No lead story" }}</span></li>{% endfor %}</ul>
+{% else %}<p>Past issues will be listed here.</p>{% endif %}{% endblock %}

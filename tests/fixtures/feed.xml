@@ -1,0 +1,5 @@
+<?xml version="1.0"?><rss version="2.0"><channel><title>Sample Gazette</title>
+<item><title>Harbor bridge reopens &lt;script&gt;alert(1)&lt;/script&gt;</title><link>https://news.example/bridge</link><description>&lt;p&gt;Both lanes opened &lt;b&gt;early&lt;/b&gt; Thursday.&lt;/p&gt;</description><pubDate>Fri, 25 Dec 2026 09:00:00 GMT</pubDate></item>
+<item><title>Bad link story</title><link>javascript:alert(1)</link><description>No.</description><pubDate>Fri, 25 Dec 2026 08:00:00 GMT</pubDate></item>
+<item><title>Old story</title><link>https://news.example/old</link><description>Old.</description><pubDate>Tue, 01 Dec 2026 08:00:00 GMT</pubDate></item>
+</channel></rss>

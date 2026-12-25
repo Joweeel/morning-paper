@@ -1,0 +1,7 @@
+<div style="background:{{ c.bg }};text-align:center;padding:12px 12px 0;font:14px/28px Georgia,serif;color:{{ c.ink }}">
+<a href="/" style="color:{{ c.ink }};margin:0 8px">Today</a>
+<a href="/archive" style="color:{{ c.ink }};margin:0 8px">Archive</a>
+<a href="/settings" style="color:{{ c.ink }};margin:0 8px">Settings</a>
+{% if ready %}<form method="post" action="/print" style="display:inline"><input type="hidden" name="token" value="{{ token }}">
+<button style="font:inherit;color:{{ c.ink }};background:{{ c.paper }};border:1px solid {{ c.rule }};padding:0 12px;margin:0 8px;cursor:pointer">Print now</button></form>{% endif %}
+</div>

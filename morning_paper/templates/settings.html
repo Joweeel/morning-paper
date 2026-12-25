@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block title %}Settings{% endblock %}
+{% block body %}<h1>Settings</h1>
+{% if errors %}<div class="errors" role="alert"><p><b>{{ "Settings saved, but check this:" if saved else "Not saved yet. Please fix this:" }}</b></p>{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
+<form method="post" action="/settings"><input type="hidden" name="token" value="{{ token }}">
+
+<h2>The paper</h2>
+<label for="title">Name</label><input type="text" id="title" name="title" maxlength="40" required value="{{ s.title }}">
+<label for="theme">Theme</label><select id="theme" name="theme">
+<option value="light" {{ 'selected' if s.theme == 'light' }}>Light newsprint</option><option value="dark" {{ 'selected' if s.theme == 'dark' }}>Dark</option></select>
+<div class="row"><div><label for="time">Prints at</label><input type="time" id="time" name="time" required value="{{ s.time }}"></div>
+<div><label for="timezone">Time zone</label><input type="text" id="timezone" name="timezone" required value="{{ s.timezone }}"></div></div>
+
+<h2>Mail summaries</h2>
+<label class="pick"><input type="radio" name="writer" value="none" {{ 'checked' if s.writer == 'none' }}> <b>No AI.</b> Shows each subject and the first lines. Mail text stays on this server.</label>
+<label class="pick"><input type="radio" name="writer" value="claude" {{ 'checked' if s.writer == 'claude' }}> <b>Claude.</b> Writes headlines and picks the lead story. Sends the sender, subject and text of your unread mail to Anthropic, and is billed to your API key.</label>
+<label class="pick"><input type="radio" name="writer" value="other" {{ 'checked' if s.writer == 'other' }}> <b>Free or other AI.</b> Does the same job with the service in your .env file. Sends the sender, subject and first lines of your unread mail to {{ k.ai_host or 'that service' }}. Check how it handles private data first.</label>
+<label class="pick"><input type="checkbox" name="skip_promos" {{ 'checked' if s.skip_promos }}> Skip Gmail's Promotions and Social mail</label>
+<p class="soft">Connected: {{ k.inboxes|length }} inbox{{ '' if k.inboxes|length == 1 else 'es' }}, {{ k.calendars|length }} calendar{{ '' if k.calendars|length == 1 else 's' }}, Claude key {{ 'set' if k.anthropic_key else 'not set' }}, other AI {{ 'set' if k.ai_ready else 'not set' }}. These are set in the .env file.</p>
+
+<h2>Weather</h2>
+<div class="row"><div><label for="postal_code">ZIP or postal code</label><input type="text" id="postal_code" name="postal_code" maxlength="12" value="{{ s.postal_code }}"></div>
+<div><label for="country">Country code</label><input type="text" id="country" name="country" maxlength="2" required value="{{ s.country }}"></div>
+<div><label for="units">Units</label><select id="units" name="units"><option value="fahrenheit" {{ 'selected' if s.units == 'fahrenheit' }}>Fahrenheit</option><option value="celsius" {{ 'selected' if s.units == 'celsius' }}>Celsius</option></select></div></div>
+<p class="soft">Sent to Open-Meteo to find the forecast. Leave the code empty for no weather.</p>
+
+<h2>News sources</h2>
+<p class="soft">Add up to five RSS or Atom feeds. Three to five fill the page well. For AP News, The Guardian and The Wall Street Journal, the home page address is enough.</p>
+{% for f in feeds %}<div class="row"><div><label for="n{{ loop.index }}">Name {{ loop.index }}</label><input type="text" id="n{{ loop.index }}" name="feed_name_{{ loop.index }}" maxlength="60" value="{{ f.name }}"></div>
+<div class="wide"><label for="u{{ loop.index }}">Feed address {{ loop.index }}</label><input type="url" id="u{{ loop.index }}" name="feed_url_{{ loop.index }}" placeholder="https://" value="{{ f.url }}"></div></div>{% endfor %}
+
+<h2>Email copy</h2>
+<label class="pick"><input type="checkbox" name="email_on" {{ 'checked' if s.email_on }}> Also send each morning's paper by email</label>
+<label for="email_to">Send to</label><input type="email" id="email_to" name="email_to" value="{{ s.email_to }}">
+<button>Save settings</button> <button name="print" value="1">Save and print now</button></form>{% endblock %}
