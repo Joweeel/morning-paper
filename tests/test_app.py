@@ -5,7 +5,8 @@ from datetime import timedelta
 import pytest
 
 from morning_paper import mailer, press, sources
-from morning_paper.config import Secrets
+from morning_paper.config import Secrets, Settings
+from morning_paper.look import FONT_FILES
 from morning_paper.press import Press
 from morning_paper.sample import sample_edition
 from morning_paper.web import MAX_WRONG, REMEMBER_SECONDS, Guesses, Remember, create_app
@@ -35,7 +36,7 @@ def token(client):
 
 
 def test_password_is_required_everywhere(client):
-    for path in ("/", "/settings", "/archive", "/issue/2026-12-25", "/picture/clear.png"):
+    for path in ("/", "/settings", "/archive", "/issue/2026-12-25", "/picture/light/clear.png", "/font/playfair.woff2"):
         assert client.get(path).status_code == 401
     assert client.get("/health").status_code == 200
 
@@ -116,7 +117,7 @@ def test_email_failure_keeps_the_issue(paper, settings, now, monkeypatch):
 
 
 def test_email_has_text_html_and_picture():
-    m = mailer.message(sample_edition(), "light", "from@example.com", "to@example.com", b"\x89PNG")
+    m = mailer.message(sample_edition(), Settings(), "from@example.com", "to@example.com", b"\x89PNG")
     types = [p.get_content_type() for p in m.walk()]
     assert "text/plain" in types and "text/html" in types and "image/png" in types
     assert "cid:picture" in m.get_body(("html",)).get_content()
@@ -131,7 +132,7 @@ def test_mail_stories_have_an_open_email_link(client):
     from morning_paper import render
     e = sample_edition()
     e["lead"]["link"] = "https://mail.google.com/mail/u/?authuser=me#all/1"
-    assert "Open email" in render.html(e, "light", "p.png")
+    assert "Open email" in render.html(e, Settings(), "p.png")
 
 
 def test_short_passwords_are_refused(tmp_path):
@@ -217,3 +218,30 @@ def test_fake_and_old_login_cookies_are_refused(client, tmp_path):
 def test_cookie_is_https_only_behind_an_https_proxy(client):
     r = client.get("/settings", headers={**AUTH, "X-Forwarded-Proto": "https"})
     assert "Secure" in r.headers["Set-Cookie"]
+
+
+def test_preview_shows_the_new_look_without_saving(client):
+    t = token(client)
+    client.post("/settings", headers=AUTH, data={**FORM, "token": t})
+    page = client.post("/preview", headers=AUTH, data={**FORM, "theme": "salmon", "nameplate": "oldenglish", "token": t}).text
+    assert "#fff1e5" in page and "font-family:'UnifrakturCook'" in page and "Nothing is saved yet" in page
+    assert "/picture/salmon/clear.png" in page
+    assert 'value="dark" checked' in client.get("/settings", headers=AUTH).text
+    assert client.post("/preview", headers=AUTH, data=FORM).status_code == 400  # needs the page token
+    assert "Not saved yet" in client.post("/preview", headers=AUTH, data={**FORM, "font": "x", "token": t}).text
+
+
+def test_fonts_and_pictures_come_from_the_app(client):
+    for name in FONT_FILES:
+        r = client.get(f"/font/{name}.woff2", headers=AUTH)
+        assert r.data.startswith(b"wOF2") and "max-age" in r.headers["Cache-Control"]
+    for path in ("/font/nope.woff2", "/font/../config.woff2", "/picture/pink/clear.png", "/picture/light/fog.png"):
+        assert client.get(path, headers=AUTH).status_code == 404
+    page = client.get("/settings", headers=AUTH)
+    assert "font-src 'self'" in page.headers["Content-Security-Policy"] and "no-store" in page.headers["Cache-Control"]
+    assert "&#39;Playfair" not in page.text.split("</style>")[0]  # quotes must survive in the styles
+
+
+def test_first_start_makes_the_data_folder(tmp_path):
+    create_app(Press(tmp_path / "new" / "data", Secrets(password="long-enough")))
+    assert (tmp_path / "new" / "data" / "login.key").exists()

@@ -2,17 +2,28 @@
 {% block body %}<h1>Settings</h1>
 {% if errors %}<div class="errors" role="alert"><p><b>{{ "Settings saved, but check this:" if saved else "Not saved yet. Please fix this:" }}</b></p>{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
 <form method="post" action="/settings"><input type="hidden" name="token" value="{{ token }}">
+<button hidden></button>{# the Enter key uses the first button, so this makes it save instead of preview #}
 
-<h2>The paper</h2>
+<h2 class="first">The paper</h2>
 <label for="title">Name</label><input type="text" id="title" name="title" maxlength="40" required value="{{ s.title }}">
-<label for="theme">Theme</label><select id="theme" name="theme">
-<option value="light" {{ 'selected' if s.theme == 'light' }}>Light newsprint</option><option value="dark" {{ 'selected' if s.theme == 'dark' }}>Dark</option></select>
 <div class="row"><div><label for="time">Prints at</label><input type="time" id="time" name="time" required value="{{ s.time }}"></div>
 <div><label for="timezone">Time zone</label><input type="text" id="timezone" name="timezone" required value="{{ s.timezone }}"></div></div>
 
 <label for="keep_days">Keep past issues</label><select id="keep_days" name="keep_days">
 {% for days, words in keep.items() %}<option value="{{ days }}" {{ 'selected' if s.keep_days == days|int }}>{{ words }}</option>{% endfor %}</select>
 <p class="soft">Issues contain parts of your mail. Older ones are deleted for good when the next paper prints.</p>
+
+<h2>The look</h2>
+<fieldset><legend>Paper color</legend><div class="cards">
+{% for id, t in looks.THEMES.items() %}<label class="card" style="background:{{ t.paper }};color:{{ t.ink }}"><input type="radio" name="theme" value="{{ id }}" {{ 'checked' if s.theme == id }}><b style="font-family:{{ c.head }}">Aa</b><span>{{ t.name }}</span></label>{% endfor %}</div></fieldset>
+<fieldset><legend>Fonts</legend><div class="cards two">
+{% for id, t in looks.FONTS.items() %}<label class="card"><input type="radio" name="font" value="{{ id }}" {{ 'checked' if s.font == id }}><b style="font-family:{{ t.head }}">{{ t.name }}</b><span style="font-family:{{ t.body }}">{{ t.about }}</span></label>{% endfor %}</div></fieldset>
+<div class="row"><div><label for="nameplate">Nameplate</label><select id="nameplate" name="nameplate">{% for id, words in looks.NAMEPLATES.items() %}<option value="{{ id }}" {{ 'selected' if s.nameplate == id }}>{{ words }}</option>{% endfor %}</select></div>
+<div><label for="text_size">Text size</label><select id="text_size" name="text_size">{% for id, t in looks.SIZES.items() %}<option value="{{ id }}" {{ 'selected' if s.text_size == id }}>{{ t[0] }}</option>{% endfor %}</select></div>
+<div><label for="accent">Accent color</label><input type="color" id="accent" name="accent" list="accents" value="{{ s.accent }}"><datalist id="accents">{% for color, words in looks.ACCENTS.items() %}<option value="{{ color }}">{{ words }}</option>{% endfor %}</datalist></div></div>
+<label class="pick"><input type="checkbox" name="caps" {{ 'checked' if s.caps }}> Print the top headline in capitals</label>
+<p class="soft">Pick any accent color. The paper makes it lighter or darker if it would be hard to read.</p>
+<button class="plain" style="margin-top:4px" formaction="/preview" formtarget="_blank">Preview this look</button>
 
 <h2>Mail summaries</h2>
 <label class="pick"><input type="radio" name="writer" value="none" {{ 'checked' if s.writer == 'none' }}> <b>No AI.</b> Shows each subject and the first lines. Mail text stays on this server.</label>
@@ -35,4 +46,4 @@
 <h2>Email copy</h2>
 <label class="pick"><input type="checkbox" name="email_on" {{ 'checked' if s.email_on }}> Also send each morning's paper by email</label>
 <label for="email_to">Send to</label><input type="email" id="email_to" name="email_to" value="{{ s.email_to }}">
-<button>Save settings</button> <button name="print" value="1">Save and print now</button></form>{% endblock %}
+<button>Save settings</button><button class="plain" name="print" value="1">Save and print now</button></form>{% endblock %}

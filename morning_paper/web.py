@@ -8,9 +8,10 @@ from dataclasses import replace
 
 from flask import Flask, Response, abort, g, redirect, render_template, request
 
-from . import render, sources
+from . import look, render, sources
 from .config import KEEP_CHOICES, MAX_FEEDS, Settings, validate
-from .picture import KINDS, png
+from .picture import KINDS, themed_png
+from .sample import sample_edition
 
 MIN_PASSWORD = 8
 MAX_WRONG, LOCK_SECONDS = 10, 300
@@ -41,6 +42,7 @@ class Remember:
     """Signs the cookie that keeps a browser signed in. A new password makes every old cookie useless."""
 
     def __init__(self, key_file, password, clock=time.time):
+        key_file.parent.mkdir(parents=True, exist_ok=True)
         if not key_file.exists():
             key_file.touch(mode=0o600)
         if not key_file.read_bytes():
@@ -94,28 +96,29 @@ def create_app(press):
 
     @app.after_request
     def headers(response):
-        response.headers["Content-Security-Policy"] = ("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+        response.headers["Content-Security-Policy"] = ("default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; "
                                                        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
         if g.get("renew"):
             https = request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
             response.set_cookie(COOKIE, remember.cookie(), max_age=REMEMBER_SECONDS, httponly=True, samesite="Lax", secure=https)
         return response
 
     def page(name, status=200, **values):
-        theme = render.THEMES[(press.settings or Settings()).theme]
-        return render_template(name, c=theme, token=token, ready=press.settings is not None, **values), status
+        c = look.look(press.settings or Settings())
+        return render_template(name, c=c, fonts=look.font_css(), token=token, ready=press.settings is not None, **values), status
 
-    def paper(issue):
-        theme = press.settings.theme if press.settings else "light"
-        nav = render_template("nav.html", c=render.THEMES[theme], token=token, ready=True)
-        return render.html(issue, theme, f"/picture/{render.picture_kind(issue)}.png", nav)
+    def paper(issue, settings=None):
+        """Shows an issue in the saved look, or in the look being tried out if `settings` is given."""
+        s = settings or press.settings or Settings()
+        nav = render_template("nav.html", c=look.look(s), token=token, ready=True, preview=settings is not None)
+        return render.html(issue, s, f"/picture/{s.theme}/{render.picture_kind(issue)}.png", nav, look.font_css())
 
     def settings_page(settings, errors=(), status=200, saved=False):
         feeds = settings.feeds + [{"name": "", "url": ""}] * (MAX_FEEDS - len(settings.feeds))
-        return page("settings.html", status, s=settings, feeds=feeds, errors=errors, saved=saved, k=press.secrets, keep=KEEP_CHOICES)
+        return page("settings.html", status, s=settings, feeds=feeds, errors=errors, saved=saved, k=press.secrets, keep=KEEP_CHOICES, looks=look)
 
     @app.get("/health")
     def health():
@@ -138,9 +141,24 @@ def create_app(press):
         issues = [press.issue(d) for d in press.dates()]
         return page("archive.html", issues=[(i, render.long_date(i["date"])) for i in issues])
 
-    @app.get("/picture/<kind>.png")
-    def picture(kind):
-        return Response(png(kind), mimetype="image/png") if kind in KINDS else abort(404)
+    @app.get("/picture/<theme>/<kind>.png")
+    def picture(theme, kind):
+        return Response(themed_png(kind, theme), mimetype="image/png") if kind in KINDS and theme in look.THEMES else abort(404)
+
+    @app.get("/font/<name>.woff2")
+    def font(name):
+        if name not in look.FONT_FILES:
+            abort(404)
+        return Response((look.FONT_DIR / f"{name}.woff2").read_bytes(), mimetype="font/woff2", headers={"Cache-Control": "private, max-age=2592000"})
+
+    @app.post("/preview")
+    def preview():
+        """Shows the newest issue, or a made-up one, in a look that has not been saved."""
+        new, errors = validate(request.form)
+        if errors:
+            return settings_page(new, errors, 400)
+        dates = press.dates()
+        return paper({**(press.issue(dates[0]) if dates else sample_edition()), "title": new.title}, new)
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings():

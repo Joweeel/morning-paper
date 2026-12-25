@@ -4,7 +4,7 @@ A self-hosted web app that prints you a newspaper every morning. The front page 
 
 ![A sample issue in the light theme](docs/sample-light.png)
 
-Everything in this picture is made up. There is also a [dark theme](docs/sample-dark.png).
+Everything in this picture is made up. See also the [dark](docs/sample-dark.png) and [salmon](docs/sample-salmon.png) looks.
 
 ## What it does
 
@@ -14,6 +14,7 @@ Everything in this picture is made up. There is also a [dark theme](docs/sample-
 - Writes mail summaries in one of three ways: **no AI**, **Claude**, or a **free or other AI** service. You choose in the settings.
 - Shows news from up to five RSS or Atom feeds that you add.
 - Shows the weather for your ZIP or postal code.
+- Lets you make it yours: five paper colors, four font styles, an Old English nameplate, any accent color and three text sizes. You can preview a look before you save it.
 - Can also email you a copy. This is off until you turn it on.
 
 Every part is optional except the password. If a source fails, the paper still prints and says what is missing.
@@ -72,6 +73,12 @@ A clock inside the app checks every 30 seconds whether today's paper is due. If 
 
 After you change `.env`, run `docker compose up -d` again. Changes on the settings page work right away.
 
+## Change the look
+
+Open **Settings** and go to **The look**. **Preview this look** opens your newest paper in a new tab without saving anything. If an accent color would be hard to read on the paper you picked, the app makes it lighter or darker.
+
+The fonts are part of the app, so your browser does not contact a font service. They are Playfair Display, Source Serif 4, Libre Franklin and UnifrakturCook, all under the SIL Open Font License. Their licenses are in [`morning_paper/fonts`](morning_paper/fonts). Email apps do not load them, so the email copy uses similar fonts that are already on your device.
+
 ## Connect your accounts (`.env`)
 
 | Setting | What it is |
@@ -94,7 +101,7 @@ After you change `.env`, run `docker compose up -d` again. Changes on the settin
 | Setting | What it does |
 |---|---|
 | Name | The title at the top of the paper. |
-| Theme | Light newsprint or dark. Past issues change too. |
+| The look | Paper color, fonts, nameplate, text size, accent color and headline capitals. Past issues change too. |
 | Prints at, Time zone | When the paper is made, such as 8:00 AM in `America/New_York`. |
 | Keep past issues | Forever, or delete them after 30 days, 90 days or a year. |
 | Mail summaries | No AI, Claude, or free or other AI. See below. |

@@ -4,6 +4,8 @@ import struct
 import zlib
 from functools import lru_cache
 
+from .look import THEMES, rgb
+
 KINDS = {"clear": "Sun over the city.", "cloud": "Clouds over the city.", "rain": "Rain over the city.", "snow": "Snow over the city."}
 TOWERS = [(0, .60), (50, .48), (95, .66), (150, .38), (190, .55), (250, .70), (330, .62), (385, .44), (430, .58), (480, .33), (520, .52), (585, .64)]
 
@@ -31,7 +33,7 @@ def _tone(kind, x, y):
 
 
 @lru_cache(maxsize=8)
-def png(kind, width=640, height=400, cell=5):
+def _dots(kind, width, height, cell):
     """A halftone picture: dark areas get bigger dots, as in old newsprint."""
     rows, root = bytearray(), math.sqrt(2)
     for y in range(height):
@@ -43,8 +45,24 @@ def png(kind, width=640, height=400, cell=5):
             radius = math.sqrt(max(0, _tone(kind, cx, cy)) / math.pi) * cell * 1.12
             rows.append(int(244 - 216 * min(1, max(0, radius - math.hypot(u - cu, v - cv) + .5))))
 
+    return zlib.compress(bytes(rows), 6)
+
+
+@lru_cache(maxsize=16)
+def png(kind, width=640, height=400, cell=5, dark="#1c1c1c", light="#f4f4f4"):
+    """The dots are shades of gray, and the palette turns them into shades between the two colors."""
+    low, high = rgb(dark), rgb(light)
+    shade = [min(1, max(0, (v - 28) / 216)) for v in range(256)]
+    palette = bytes(round(a + (b - a) * t) for t in shade for a, b in zip(low, high))
+
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
 
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0))
+            + chunk(b"PLTE", palette) + chunk(b"IDAT", _dots(kind, width, height, cell)) + chunk(b"IEND", b""))
+
+
+def themed_png(kind, theme):
+    """The picture in the paper's own colors. On dark paper the ink is the light color."""
+    c = THEMES[theme]
+    return png(kind, dark=c["bg"], light=c["ink"]) if theme in ("dark", "midnight") else png(kind, dark=c["ink"], light=c["paper"])

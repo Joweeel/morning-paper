@@ -5,12 +5,12 @@ from email.message import EmailMessage
 from . import render
 
 
-def message(edition, theme, sender, to, picture):
+def message(edition, settings, sender, to, picture):
     m = EmailMessage()
     m["Subject"] = f"{edition['title']}, {render.long_date(edition['date'])}"
     m["From"], m["To"] = sender, to
     m.set_content(render.text(edition))
-    m.add_alternative(render.html(edition, theme, "cid:picture"), subtype="html")
+    m.add_alternative(render.html(edition, settings, "cid:picture"), subtype="html")
     m.get_body(("html",)).add_related(picture, "image", "png", cid="<picture>", filename="picture.png", disposition="inline")
     return m
 

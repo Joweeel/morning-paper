@@ -6,18 +6,21 @@ import sys
 import threading
 from pathlib import Path
 
-from .config import Secrets
-from .picture import png
+from .config import Secrets, Settings
+from .look import FONT_DIR, THEMES, font_css
+from .picture import themed_png
 from .press import Press
-from .render import THEMES, html
+from .render import html
 from .sample import sample_edition
 
 
 def write_samples(folder):
     folder.mkdir(parents=True, exist_ok=True)
-    picture = "data:image/png;base64," + base64.b64encode(png("clear")).decode()
+    data = lambda kind, content: f"data:{kind};base64," + base64.b64encode(content).decode()
+    fonts = font_css(lambda name: data("font/woff2", (FONT_DIR / f"{name}.woff2").read_bytes()))
     for theme in THEMES:
-        (folder / f"sample-{theme}.html").write_text(html(sample_edition(), theme, picture), encoding="utf-8")
+        page = html(sample_edition(), Settings(theme=theme), data("image/png", themed_png("clear", theme)), fonts=fonts)
+        (folder / f"sample-{theme}.html").write_text(page, encoding="utf-8")
 
 
 def main():

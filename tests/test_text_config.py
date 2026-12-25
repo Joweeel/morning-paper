@@ -5,7 +5,7 @@ from morning_paper.text import clean, clip, html_to_text
 
 FORM = {"title": "The Daily Sample", "theme": "dark", "writer": "none", "country": "us", "postal_code": "10001",
         "units": "fahrenheit", "time": "08:00", "timezone": "America/New_York", "feed_name_1": "Gazette",
-        "feed_url_1": "https://news.example/rss"}
+        "feed_url_1": "https://news.example/rss", "caps": "on"}
 
 
 def test_html_to_text_drops_scripts_and_styles():
@@ -34,7 +34,8 @@ def test_valid_form_round_trips(tmp_path):
     assert settings.theme == "dark" and settings.country == "US" and len(settings.feeds) == 1
 
 
-@pytest.mark.parametrize("field,value", [("theme", "pink"), ("writer", "gpt"), ("time", "25:00"), ("time", "8am"),
+@pytest.mark.parametrize("field,value", [("theme", "pink"), ("font", "comic"), ("nameplate", "x"), ("text_size", "huge"), ("accent", "red"),
+                                         ("accent", "#fff;}x"), ("writer", "gpt"), ("time", "25:00"), ("time", "8am"),
                                          ("timezone", "Mars/Base"), ("timezone", "../etc"), ("feed_url_1", "file:///etc/passwd"),
                                          ("feed_url_1", "javascript:alert(1)"), ("title", ""), ("country", "USA"),
                                          ("postal_code", "1&x=2")])

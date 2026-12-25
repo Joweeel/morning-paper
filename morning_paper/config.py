@@ -6,6 +6,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from .look import ACCENTS, FONTS, NAMEPLATES, SIZES, THEMES, is_color
+
 MAX_FEEDS = 5
 KEEP_CHOICES = {"0": "Forever", "30": "30 days", "90": "90 days", "365": "1 year"}
 # People paste a paper's home page, so these are swapped for its feed. AP has no public feed, so Google News lists its stories.
@@ -31,6 +33,11 @@ class Settings:
     email_to: str = ""
     feeds: list = field(default_factory=list)
     keep_days: int = 0  # 0 keeps every issue
+    font: str = "broadsheet"
+    nameplate: str = "match"
+    accent: str = next(iter(ACCENTS))
+    text_size: str = "normal"
+    caps: bool = True
 
 
 @dataclass(frozen=True)
@@ -141,9 +148,16 @@ def validate(form):
                  skip_promos=bool(get("skip_promos")), country=get("country").upper(),
                  postal_code=get("postal_code"), units=get("units"), time=get("time"), timezone=get("timezone"),
                  email_on=bool(get("email_on")), email_to=get("email_to"), feeds=feeds,
-                 keep_days=int(get("keep_days")) if get("keep_days") in KEEP_CHOICES else 0)
+                 keep_days=int(get("keep_days")) if get("keep_days") in KEEP_CHOICES else 0,
+                 font=get("font") or Settings.font, nameplate=get("nameplate") or Settings.nameplate,
+                 accent=get("accent").lower() or Settings.accent, text_size=get("text_size") or Settings.text_size,
+                 caps=bool(get("caps")))
     check(0 < len(s.title) <= 40, "The paper needs a name of 1 to 40 characters.")
-    check(s.theme in ("light", "dark"), "Pick the light or dark theme.")
+    check(s.theme in THEMES, "Pick one of the paper colors.")
+    check(s.font in FONTS, "Pick one of the font styles.")
+    check(s.nameplate in NAMEPLATES, "Pick one of the nameplate styles.")
+    check(is_color(s.accent), "The accent color must look like #9b2226.")
+    check(s.text_size in SIZES, "Pick a text size.")
     check(s.writer in ("none", "claude", "other"), "Pick who writes the mail summaries.")
     check(re.fullmatch(r"[A-Z]{2}", s.country), "The country must be a two-letter code, such as US.")
     check(re.fullmatch(r"[A-Za-z0-9 -]{0,12}", s.postal_code), "The ZIP or postal code can only use letters, numbers, spaces and dashes.")

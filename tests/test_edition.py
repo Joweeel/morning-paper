@@ -2,8 +2,8 @@ import json
 from dataclasses import replace
 
 from morning_paper import edition, render, sources, writer
-from morning_paper.config import Inbox, Secrets
-from morning_paper.picture import KINDS, png
+from morning_paper.config import Inbox, Secrets, Settings
+from morning_paper.picture import KINDS, themed_png
 from morning_paper.sample import sample_edition
 
 SECRETS = Secrets(password="pw", inboxes=[Inbox("Personal inbox", "h", "u", "p")], calendars=["https://c.example/secret.ics"])
@@ -33,7 +33,7 @@ def test_paper_still_prints_when_everything_fails(monkeypatch, settings, now):
         monkeypatch.setattr(sources, name, fail)
     e = edition.build(settings, SECRETS, now, number=1, volume=1)
     assert len(e["missing"]) == 4 and e["lead"] is None
-    page = render.html(e, "light", "x.png") + render.text(e)
+    page = render.html(e, Settings(), "x.png") + render.text(e)
     assert "Missing today" in page and "Personal inbox" in page
     assert "hunter2" not in page and "secret.ics" not in page
 
@@ -70,7 +70,7 @@ def test_news_leads_when_there_is_no_mail(monkeypatch, settings, now):
 
 def test_sample_renders_in_both_themes():
     e = sample_edition()
-    light, dark = render.html(e, "light", "p.png"), render.html(e, "dark", "p.png")
+    light, dark = render.html(e, Settings(), "p.png"), render.html(e, Settings(theme="dark"), "p.png")
     assert light != dark
     for part in ("The Mail", "The Day Ahead", "The News", "The Weather", "Clear, 41°", "Vol. I, No. 1", "Friday, December 25, 2026"):
         assert part in light and part in dark
@@ -79,7 +79,7 @@ def test_sample_renders_in_both_themes():
 
 
 def test_the_paper_fills_the_window():
-    assert "max-width:860px" not in render.html(sample_edition(), "light", "p.png")
+    assert "max-width:860px" not in render.html(sample_edition(), Settings(), "p.png")
 
 
 def test_everything_from_outside_is_escaped():
@@ -94,19 +94,20 @@ def test_everything_from_outside_is_escaped():
         s["link"] = "javascript:alert(1)"
     for x in e["events"]:
         x.update(time=bad, title=bad, place=bad)
-    page = render.html(e, "light", "p.png").lower()
+    page = render.html(e, Settings(), "p.png").lower()
     assert "<img src=x" not in page and "javascript:" not in page
 
 
 def test_every_weather_has_a_picture():
     for kind in KINDS:
-        assert png(kind, 64, 40).startswith(b"\x89PNG")
+        assert themed_png(kind, "light").startswith(b"\x89PNG")
+    assert themed_png("clear", "light") != themed_png("clear", "midnight")
 
 
 def test_news_fills_the_page_when_no_mail_or_calendar_is_connected(monkeypatch, settings, now):
     stub(monkeypatch, [])
     monkeypatch.setattr(sources, "feed", lambda f, now: [{"headline": f"Story {n}", "summary": "", "source": "G", "link": "https://news.example/1"} for n in range(5)])
-    page = render.html(edition.build(settings, Secrets(password="pw"), now, number=1, volume=1), "light", "p.png")
+    page = render.html(edition.build(settings, Secrets(password="pw"), now, number=1, volume=1), Settings(), "p.png")
     assert "The Mail" not in page and "The Day Ahead" not in page and "0 inboxes" not in page
     assert "More News" in page and all(f"Story {n}" in page for n in range(1, 5))
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import config, edition, mailer
-from .picture import png
+from .picture import themed_png
 from .render import picture_kind
 
 log = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ class Press:
             config.write_json(path, issue)
             if deliver and settings.email_on:
                 try:
-                    mailer.send(self.secrets, mailer.message(issue, settings.theme, self.secrets.smtp_user, settings.email_to, png(picture_kind(issue))))
+                    mailer.send(self.secrets, mailer.message(issue, settings, self.secrets.smtp_user, settings.email_to, themed_png(picture_kind(issue), settings.theme)))
                 except Exception as error:
                     log.warning("Email delivery failed: %s", type(error).__name__)
                     issue["missing"].append("The email copy could not be sent")
