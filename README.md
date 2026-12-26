@@ -1,6 +1,6 @@
 # The Morning Paper
 
-A self-hosted web app that prints you a newspaper every morning. The front page is made from your unread mail, your news feeds, your calendar and the local weather.
+A self-hosted web app that prints you a newspaper every morning, and again later in the day if you like. The front page is made from your unread mail, your news feeds, your calendar and the local weather.
 
 ![A sample issue in the light theme](docs/sample-light.png)
 
@@ -8,7 +8,8 @@ Everything in this picture is made up. See also the [dark](docs/sample-dark.png)
 
 ## What it does
 
-- Prints one issue a day at the time you choose, and keeps past issues in an archive.
+- Prints one to six issues a day at the times you choose, and keeps past issues in an archive. It starts with 8:30 AM, 2:00 PM and 9:00 PM.
+- Shows the stocks you follow under the title, with prices from Yahoo Finance, CNBC or Finnhub.
 - Puts the most important unread message at the top of the page.
 - Lists more unread mail from the last two days, and leaves out receipts and order confirmations.
 - Writes mail summaries in one of three ways: **no AI**, **Claude**, or a **free or other AI** service. You choose in the settings.
@@ -34,7 +35,9 @@ flowchart LR
   S -.->|optional| X[Email copy]
 ```
 
-A clock inside the app checks every 30 seconds whether today's paper is due. If the server was off at that time, the paper prints when it starts again.
+A clock inside the app checks every 30 seconds whether an issue is due. If the server was off at that time, the latest missed issue prints when it starts again.
+
+If no new mail has arrived since the last issue, its mail page is used again and the AI is not asked. News, weather, calendar and stocks are still fetched, which costs no AI tokens.
 
 ## What you need
 
@@ -90,6 +93,7 @@ The fonts are part of the app, so your browser does not contact a font service. 
 | `CALENDAR_1_URL` | A private iCal link. Add more with `CALENDAR_2_URL` up to `CALENDAR_5_URL`. |
 | `ANTHROPIC_API_KEY` | Only for Claude summaries. Make one in the [Claude Console](https://platform.claude.com/). |
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | Only for the free or other AI option. The defaults fit [Groq](https://console.groq.com/keys), so Groq needs only the key. |
+| `FINNHUB_API_KEY` | Only for stock prices from [Finnhub](https://finnhub.io/). Yahoo Finance and CNBC need no key. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Only for the email copy. If your first inbox is Gmail, leave the user and password empty and it is reused. |
 
 **Gmail:** turn on 2-Step Verification, then make an [app password](https://support.google.com/accounts/answer/185833) and use it without the spaces. School and work accounts often block app passwords. If yours does, that inbox cannot be used here.
@@ -102,13 +106,15 @@ The fonts are part of the app, so your browser does not contact a font service. 
 |---|---|
 | Name | The title at the top of the paper. |
 | The look | Paper color, fonts, nameplate, text size, accent color and headline capitals. Past issues change too. |
-| Prints at, Time zone | When the paper is made, such as 8:00 AM in `America/New_York`. |
+| Prints at, Time zone | One to six times a day, such as 8:30 AM in `America/New_York`. Clear a time to remove it. If you add a time that has just passed, that issue prints within a minute. |
 | Keep past issues | Forever, or delete them after 30 days, 90 days or a year. |
 | Mail summaries | No AI, Claude, or free or other AI. See below. |
 | Skip Promotions and Social | Leaves out mail that Gmail sorts into those tabs. On by default. Mail in Spam is never read. |
+| Messages to show | Up to 5, 10, 15, 20 or 30, counting the top headline. Longer lists get their own section across the page. |
+| Stocks | Up to 12 symbols, such as `AAPL`, and where prices come from. An index is `^GSPC` on Yahoo Finance and `.SPX` on CNBC. |
 | ZIP or postal code, Country code, Units | Where the forecast is for. |
 | News sources | Up to five feed addresses. Look for "RSS" on a news site. For AP News, The Guardian and The Wall Street Journal, the home page address is enough: the app swaps in the right feed. AP has no public feed, so its headlines come through Google News, without excerpts. |
-| Email copy | Sends each morning's issue to one address. **Print now** never sends email. |
+| Email copy | Sends every issue to one address, so three issues a day means three emails. **Print now** never sends email. |
 
 ## No AI or Claude?
 
@@ -116,10 +122,14 @@ The fonts are part of the app, so your browser does not contact a font service. 
 |---|---|---|
 | Headlines | The original subject lines | Short headlines written from the message |
 | Lead story | Picked by words such as "due" or "security alert" | Picked by reading the messages |
-| Where mail text goes | It stays on your server | The sender, subject and up to 1,500 characters of up to 30 messages per inbox go to Anthropic with each issue |
-| Cost | Free | Roughly 5 to 20 US cents a month with one issue a day. This is an estimate, so check your usage in the Console. |
+| Where mail text goes | It stays on your server | The sender, subject and up to 1,500 characters of up to 40 messages per inbox go to Anthropic with each issue that has new mail |
+| Cost | Free | Roughly 5 to 20 US cents a month with one issue a day, and up to three times that with three. This is an estimate, so check your usage in the Console. |
 
 The Claude option uses `claude-haiku-5-5`. Only mail is sent. News, weather and calendar events never are. If the AI cannot be reached, that day's paper uses the no-AI version and says so.
+
+### More issues and AI tokens
+
+Each issue that has new mail makes one AI request about all unread mail from the last two days. Three issues use at most three times the tokens of one, and issues without new mail use none. The free or other AI option keeps each request under about 8,000 tokens. The log shows what each request really used: `docker compose logs | grep tokens`.
 
 ### Free or other AI
 
@@ -142,6 +152,7 @@ AI summaries can be wrong. Each story shows its real inbox and sender, and Gmail
 - Saved issues contain parts of your mail and calendar. They are plain files in the `paper-data` Docker volume. **Keep past issues** in the settings can delete old ones for you.
 - Ten wrong passwords from one address block it for five minutes. See [SECURITY.md](SECURITY.md) for more, and for how to report a problem.
 - Keep the app on your home network or a VPN. Do not open its port to the internet. The password is sent without encryption unless you put the app behind an HTTPS proxy such as Nginx Proxy Manager or Caddy.
+- The stock symbols you follow go to the price source you pick. Yahoo Finance and CNBC have no official free service for this, so they may stop working one day; Finnhub does. Prices can be delayed and are not investment advice.
 - Your postal code goes to [Open-Meteo](https://open-meteo.com/), which is free for non-commercial use.
 - Text from mail and feeds is treated as untrusted. It is shown as plain text, and Claude gets no tools, so a message cannot make it act.
 
@@ -173,7 +184,7 @@ docker compose down                                     # stop, but keep your pa
 | File in `morning_paper/` | Job |
 |---|---|
 | `config.py` | Reads settings and secrets, and checks the settings form |
-| `sources.py` | Gets the weather, feeds, calendars and mail |
+| `sources.py` | Gets the weather, stocks, feeds, calendars and mail |
 | `text.py` | Turns HTML into short plain text and hides codes |
 | `writer.py` | Writes the mail page, with or without Claude |
 | `edition.py` | Puts one issue together |
