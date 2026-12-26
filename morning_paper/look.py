@@ -67,7 +67,8 @@ def readable(color, paper, ink):
 def look(s):
     theme, font = THEMES[s.theme], FONTS[s.font]
     old = s.nameplate == "oldenglish"
-    return {**theme, "rule": theme["ink"], "accent": readable(s.accent, theme["paper"], theme["ink"]),
+    return {**theme, "rule": theme["ink"], "up": readable("#2f7d32", theme["paper"], theme["ink"]), "down": readable("#c0392b", theme["paper"], theme["ink"]),
+            "accent": readable(s.accent, theme["paper"], theme["ink"]),
             "scheme": "dark" if _light(theme["paper"]) < .2 else "light",
             "head": Markup(font["head"]), "body": Markup(font["body"]), "small": Markup(font["small"]),
             "plate": Markup(f"'UnifrakturCook',{GEORGIA}" if old else font["head"]), "old": old,

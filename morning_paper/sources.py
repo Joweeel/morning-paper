@@ -2,10 +2,12 @@
 import calendar as cal
 import email
 import email.policy
+import hashlib
 import imaplib
 import json
 import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta, timezone
 from email.utils import parseaddr
 from urllib.parse import quote, urlencode
@@ -19,7 +21,7 @@ from .text import clean, clip, html_to_text
 
 TIMEOUT = 20
 MAX_BYTES = 5_000_000
-MAX_MAILS = 30
+MAX_MAILS = 40
 MAIL_HOURS = 48
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
@@ -28,10 +30,10 @@ class SourceError(Exception):
     pass
 
 
-def http_get(url):
+def http_get(url, headers=None):
     if not is_web_url(url):
         raise SourceError("not a web address")
-    request = urllib.request.Request(url, headers={"User-Agent": "morning-paper/0.1"})
+    request = urllib.request.Request(url, headers={"User-Agent": "morning-paper/0.1", **(headers or {})})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         data = response.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -64,6 +66,48 @@ def weather(settings, get=http_get):
         "daily": "weather_code,temperature_2m_max"})))["daily"]
     summary, kind = _sky(day["weather_code"][0])
     return {"summary": summary, "kind": kind, "high": round(day["temperature_2m_max"][0])}
+
+
+def _quote(symbol, price, change, link=""):
+    return {"symbol": symbol, "price": f"{float(price):,.2f}", "change": round(float(change), 2), "link": link}
+
+
+def _yahoo(symbol, get):
+    meta = json.loads(get(f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(symbol, safe='')}?range=1d&interval=1d"))["chart"]["result"][0]["meta"]
+    price, before = meta["regularMarketPrice"], meta.get("chartPreviousClose")
+    change = meta.get("regularMarketChangePercent")
+    if change is None:
+        change = (price / before - 1) * 100
+    return _quote(symbol, price, change, f"https://finance.yahoo.com/quote/{quote(symbol, safe='')}")
+
+
+def _cnbc(symbol, get):
+    q = json.loads(get("https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?" + urlencode(
+        {"symbols": symbol, "requestMethod": "itv", "noform": 1, "partnerId": 2, "output": "json"})))["FormattedQuoteResult"]["FormattedQuote"][0]
+    change = q["change_pct"].replace("UNCH", "0").strip("%+").replace(",", "")
+    return _quote(symbol, re.sub(r"[^\d.]", "", q["last"]), change, f"https://www.cnbc.com/quotes/{quote(symbol, safe='')}")
+
+
+def _finnhub(symbol, get, key):
+    q = json.loads(get("https://finnhub.io/api/v1/quote?" + urlencode({"symbol": symbol}), {"X-Finnhub-Token": key}))
+    if not q.get("c"):
+        raise SourceError("unknown symbol")
+    return _quote(symbol, q["c"], q["dp"])
+
+
+def stocks(settings, key="", get=http_get):
+    """Returns the quotes and the symbols that gave none."""
+    def one(symbol):
+        try:
+            if settings.stocks_from == "finnhub":
+                return _finnhub(symbol, get, key)
+            return (_cnbc if settings.stocks_from == "cnbc" else _yahoo)(symbol, get)
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(4) as pool:
+        quotes = list(pool.map(one, settings.stocks))
+    return [q for q in quotes if q], [s for s, q in zip(settings.stocks, quotes) if not q]
 
 
 def feed(source, now, get=http_get, limit=5):
@@ -163,7 +207,8 @@ def inbox(account, now, skip_promos=True, connect=lambda host: imaplib.IMAP4_SSL
             try:
                 message = email.message_from_bytes(raw, policy=email.policy.default)
                 name, address = parseaddr(str(message.get("From", "")))
-                mails.append({"inbox": account.label, "link": link, "sender": clip(name or address or "Unknown sender", 50),
+                sent_id = str(message.get("Message-ID") or (stamp and stamp[1]) or "") + address + str(message.get("Subject", ""))
+                mails.append({"key": hashlib.sha256(sent_id.encode("utf-8", "replace")).hexdigest()[:16], "inbox": account.label, "link": link, "sender": clip(name or address or "Unknown sender", 50),
                               "domain": clip(address.rpartition("@")[2], 60),
                               "subject": clip(clean(str(message.get("Subject", ""))), 150) or "(no subject)",
                               "body": clip(clean(_body(message)), 1500),

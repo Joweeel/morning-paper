@@ -4,6 +4,9 @@
 def sample_edition(kind="clear"):
     return {
         "title": "The Morning Paper", "date": "2026-12-25", "number": 1, "volume": 1, "inboxes": 2, "calendars": 1,
+        "time": "08:30", "stocks_from": "yahoo",
+        "stocks": [{"symbol": "FERN", "price": "128.40", "change": 1.24}, {"symbol": "NOTE", "price": "56.12", "change": -0.83},
+                   {"symbol": "HRBR", "price": "301.75", "change": 0.41}, {"symbol": "MILL", "price": "19.08", "change": -2.16}],
         "weather": {"summary": {"clear": "Clear", "cloud": "Cloudy", "rain": "Rain", "snow": "Snow"}[kind], "kind": kind, "high": 41},
         "lead": {"headline": "Package held at depot; signature needed by Saturday", "deck": "Fernway Parcel says a second delivery attempt failed",
                  "summary": "Bring photo ID to the Mill Street depot, or pick a new delivery day on the carrier's own site.",

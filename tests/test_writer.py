@@ -120,3 +120,19 @@ def test_links_reach_the_page_but_not_the_ai(api, mails):
     assert writer.plain(linked)["lead"]["link"] and writer.claude(linked, api["client"])["lead"]["link"]
     page = writer.other(linked, "http://ai.example/v1", "k", "m", lambda u, k, b: sent.append(b) or chat(json.dumps(ANSWER)))
     assert page["lead"]["link"] and "mail.google.com" not in json.dumps(sent) + json.dumps(api["requests"])
+
+
+def test_the_amount_of_mail_is_kept(api, mails):
+    many = [{**mails[1], "key": str(i), "subject": f"Mail {i}"} for i in range(40)]
+    assert len(writer.plain(many, 20)["stories"]) == 19 and "20 other messages" in writer.plain(many, 20)["also"]
+    api["answer"] = {**ANSWER, "stories": [{"id": i, "headline": f"H{i}", "summary": ""} for i in range(3, 40)]}
+    assert len(writer.claude(many, api["client"], 5)["stories"]) == 4
+    assert "up to 4 other messages" in json.dumps(api["requests"][0]["system"]) and '"key"' not in api["requests"][0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("count", [5, 30])
+def test_other_ai_leaves_room_for_the_answer(mails, count):
+    many, sent = [{**mails[1], "body": "word " * 300} for _ in range(40)], []
+    with pytest.raises(writer.WriterError):
+        writer.other(many, "http://ai.example/v1", "k", "m", lambda u, k, b: sent.append(b) or {}, count=count)
+    assert len(json.dumps(sent[0]["messages"])) / 3.6 + sent[0]["max_tokens"] < 8000

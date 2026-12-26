@@ -6,8 +6,10 @@
 
 <h2 class="first">The paper</h2>
 <label for="title">Name</label><input type="text" id="title" name="title" maxlength="40" required value="{{ s.title }}">
-<div class="row"><div><label for="time">Prints at</label><input type="time" id="time" name="time" required value="{{ s.time }}"></div>
-<div><label for="timezone">Time zone</label><input type="text" id="timezone" name="timezone" required value="{{ s.timezone }}"></div></div>
+<label for="timezone">Time zone</label><input type="text" id="timezone" name="timezone" required value="{{ s.timezone }}">
+<fieldset><legend>Prints at</legend><div class="cards">
+{% for t in times %}<input type="time" name="time_{{ loop.index }}" aria-label="Printing time {{ loop.index }}" value="{{ t }}">{% endfor %}</div></fieldset>
+<p class="soft">One to six issues a day. Clear a time to remove that issue. If no new mail has arrived since the last issue, its mail page is used again without asking the AI. News, weather and stocks are always fresh.</p>
 
 <label for="keep_days">Keep past issues</label><select id="keep_days" name="keep_days">
 {% for days, words in keep.items() %}<option value="{{ days }}" {{ 'selected' if s.keep_days == days|int }}>{{ words }}</option>{% endfor %}</select>
@@ -32,6 +34,15 @@
 <label class="pick"><input type="checkbox" name="skip_promos" {{ 'checked' if s.skip_promos }}> Skip Gmail's Promotions and Social mail</label>
 <p class="soft">Connected: {{ k.inboxes|length }} inbox{{ '' if k.inboxes|length == 1 else 'es' }}, {{ k.calendars|length }} calendar{{ '' if k.calendars|length == 1 else 's' }}, Claude key {{ 'set' if k.anthropic_key else 'not set' }}, other AI {{ 'set' if k.ai_ready else 'not set' }}. These are set in the .env file.</p>
 
+<label for="mail_count">Messages to show</label><select id="mail_count" name="mail_count">
+{% for n in counts %}<option value="{{ n }}" {{ 'selected' if s.mail_count == n }}>Up to {{ n }}</option>{% endfor %}</select>
+<p class="soft">With more than about ten, the rest get their own section across the page. More messages use more AI tokens.</p>
+
+<h2>Stocks</h2>
+<div class="row"><div class="wide"><label for="stocks">Companies you follow</label><input type="text" id="stocks" name="stocks" maxlength="200" placeholder="AAPL, MSFT, NVDA" value="{{ s.stocks|join(', ') }}"></div>
+<div><label for="stocks_from">Prices from</label><select id="stocks_from" name="stocks_from">{% for id, words in stock_sources.items() %}<option value="{{ id }}" {{ 'selected' if s.stocks_from == id }}>{{ words }}</option>{% endfor %}</select></div></div>
+<p class="soft">Up to 12 stock symbols, shown under the title. Leave it empty for no stocks. Prices can be delayed and show the last close when the market is shut.</p>
+
 <h2>Weather</h2>
 <div class="row"><div><label for="postal_code">ZIP or postal code</label><input type="text" id="postal_code" name="postal_code" maxlength="12" value="{{ s.postal_code }}"></div>
 <div><label for="country">Country code</label><input type="text" id="country" name="country" maxlength="2" required value="{{ s.country }}"></div>
@@ -44,6 +55,6 @@
 <div class="wide"><label for="u{{ loop.index }}">Feed address {{ loop.index }}</label><input type="url" id="u{{ loop.index }}" name="feed_url_{{ loop.index }}" placeholder="https://" value="{{ f.url }}"></div></div>{% endfor %}
 
 <h2>Email copy</h2>
-<label class="pick"><input type="checkbox" name="email_on" {{ 'checked' if s.email_on }}> Also send each morning's paper by email</label>
+<label class="pick"><input type="checkbox" name="email_on" {{ 'checked' if s.email_on }}> Also send each issue by email</label>
 <label for="email_to">Send to</label><input type="email" id="email_to" name="email_to" value="{{ s.email_to }}">
 <button>Save settings</button><button class="plain" name="print" value="1">Save and print now</button></form>{% endblock %}

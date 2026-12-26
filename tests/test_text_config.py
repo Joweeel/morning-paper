@@ -4,7 +4,7 @@ from morning_paper.config import Secrets, load, save, validate
 from morning_paper.text import clean, clip, html_to_text
 
 FORM = {"title": "The Daily Sample", "theme": "dark", "writer": "none", "country": "us", "postal_code": "10001",
-        "units": "fahrenheit", "time": "08:00", "timezone": "America/New_York", "feed_name_1": "Gazette",
+        "units": "fahrenheit", "time_1": "08:00", "timezone": "America/New_York", "feed_name_1": "Gazette",
         "feed_url_1": "https://news.example/rss", "caps": "on"}
 
 
@@ -35,7 +35,7 @@ def test_valid_form_round_trips(tmp_path):
 
 
 @pytest.mark.parametrize("field,value", [("theme", "pink"), ("font", "comic"), ("nameplate", "x"), ("text_size", "huge"), ("accent", "red"),
-                                         ("accent", "#fff;}x"), ("writer", "gpt"), ("time", "25:00"), ("time", "8am"),
+                                         ("accent", "#fff;}x"), ("writer", "gpt"), ("time_1", "25:00"), ("time_2", "8am"), ("time_1", ""), ("stocks", "AAPL, <b>"), ("stocks", "A B C D E F G H I J K L M"), ("stocks_from", "x"),
                                          ("timezone", "Mars/Base"), ("timezone", "../etc"), ("feed_url_1", "file:///etc/passwd"),
                                          ("feed_url_1", "javascript:alert(1)"), ("title", ""), ("country", "USA"),
                                          ("postal_code", "1&x=2")])
@@ -91,3 +91,14 @@ def test_settings_from_another_version_still_load(tmp_path):
 def test_keep_days_takes_only_listed_choices():
     assert validate({**FORM, "keep_days": "90"})[0].keep_days == 90
     assert validate({**FORM, "keep_days": "-5"})[0].keep_days == 0
+
+
+def test_times_and_stocks_are_tidied():
+    s, errors = validate({**FORM, "time_1": "21:00", "time_3": "08:30", "time_4": "21:00", "stocks": " aapl, msft;^gspc aapl ", "mail_count": "20"})
+    assert errors == [] and s.times == ["08:30", "21:00"] and s.stocks == ["AAPL", "MSFT", "^GSPC"] and s.mail_count == 20
+    assert validate({**FORM, "mail_count": "9999"})[0].mail_count == 10
+
+
+def test_one_issue_a_day_stays_one_after_an_update(tmp_path):
+    (tmp_path / "s.json").write_text('{"time": "07:15"}', encoding="utf-8")
+    assert load(tmp_path / "s.json").times == ["07:15"]

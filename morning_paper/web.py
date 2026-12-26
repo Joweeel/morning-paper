@@ -9,7 +9,7 @@ from dataclasses import replace
 from flask import Flask, Response, abort, g, redirect, render_template, request
 
 from . import look, render, sources
-from .config import KEEP_CHOICES, MAX_FEEDS, Settings, validate
+from .config import KEEP_CHOICES, MAIL_COUNTS, MAX_FEEDS, MAX_TIMES, STOCK_SOURCES, Settings, validate
 from .picture import KINDS, themed_png
 from .sample import sample_edition
 
@@ -118,7 +118,8 @@ def create_app(press):
 
     def settings_page(settings, errors=(), status=200, saved=False):
         feeds = settings.feeds + [{"name": "", "url": ""}] * (MAX_FEEDS - len(settings.feeds))
-        return page("settings.html", status, s=settings, feeds=feeds, errors=errors, saved=saved, k=press.secrets, keep=KEEP_CHOICES, looks=look)
+        return page("settings.html", status, s=settings, feeds=feeds, errors=errors, saved=saved, k=press.secrets, keep=KEEP_CHOICES, looks=look,
+                    times=settings.times + [""] * (MAX_TIMES - len(settings.times)), counts=MAIL_COUNTS, stock_sources=STOCK_SOURCES)
 
     @app.get("/health")
     def health():
@@ -128,18 +129,18 @@ def create_app(press):
     def today():
         if not press.settings:
             return redirect("/settings")
-        dates = press.dates()
-        return paper(press.issue(dates[0])) if dates else page("empty.html", time=press.settings.time)
+        ids = press.ids()
+        return paper(press.issue(ids[0])) if ids else page("empty.html", time=render.clock(press.settings.times[0]))
 
-    @app.get("/issue/<day>")
-    def issue(day):
-        found = press.issue(day)
+    @app.get("/issue/<name>")
+    def issue(name):
+        found = press.issue(name)
         return paper(found) if found else abort(404)
 
     @app.get("/archive")
     def archive():
-        issues = [press.issue(d) for d in press.dates()]
-        return page("archive.html", issues=[(i, render.long_date(i["date"])) for i in issues])
+        issues = [press.issue(d) for d in press.ids()]
+        return page("archive.html", issues=[(i, render.when(i)) for i in issues])
 
     @app.get("/picture/<theme>/<kind>.png")
     def picture(theme, kind):
@@ -157,8 +158,8 @@ def create_app(press):
         new, errors = validate(request.form)
         if errors:
             return settings_page(new, errors, 400)
-        dates = press.dates()
-        return paper({**(press.issue(dates[0]) if dates else sample_edition()), "title": new.title}, new)
+        ids = press.ids()
+        return paper({**(press.issue(ids[0]) if ids else sample_edition()), "title": new.title}, new)
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings():
@@ -178,6 +179,9 @@ def create_app(press):
         if new.email_on and not (press.secrets.smtp_user and press.secrets.smtp_password):
             new = replace(new, email_on=False)
             notes.append("The email copy is still off. It needs SMTP_USER and SMTP_PASSWORD in the .env file.")
+        if new.stocks and new.stocks_from == "finnhub" and not press.secrets.finnhub_key:
+            new = replace(new, stocks_from="yahoo")
+            notes.append("Stock prices come from Yahoo Finance for now. Finnhub needs FINNHUB_API_KEY in the .env file.")
         press.save_settings(new)
         now = press.local_time()
         if request.form.get("print"):
@@ -185,6 +189,10 @@ def create_app(press):
         with ThreadPoolExecutor(MAX_FEEDS) as pool:
             problems = pool.map(lambda f: sources.feed_problem(f, now), new.feeds)
         notes += [f"{f['name']} {problem}" for f, problem in zip(new.feeds, problems) if problem]
+        if new.stocks:
+            unknown = sources.stocks(new, press.secrets.finnhub_key)[1]
+            if unknown:
+                notes.append(f"No price was found for {', '.join(unknown)}. Check the symbol, or try another price source.")
         return settings_page(new, notes, saved=True) if notes else redirect("/")
 
     @app.post("/print")

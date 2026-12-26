@@ -7,7 +7,7 @@ from . import render
 
 def message(edition, settings, sender, to, picture):
     m = EmailMessage()
-    m["Subject"] = f"{edition['title']}, {render.long_date(edition['date'])}"
+    m["Subject"] = f"{edition['title']}, {render.when(edition)}"
     m["From"], m["To"] = sender, to
     m.set_content(render.text(edition))
     m.add_alternative(render.html(edition, settings, "cid:picture"), subtype="html")

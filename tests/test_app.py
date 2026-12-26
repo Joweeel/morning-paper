@@ -18,7 +18,7 @@ AUTH = {"Authorization": "Basic " + base64.b64encode(b"reader:long-enough").deco
 
 @pytest.fixture
 def paper(tmp_path, monkeypatch, now):
-    def build(settings, secrets, when, number, volume):
+    def build(settings, secrets, when, number, volume, last=None):
         return {**sample_edition(), "date": when.date().isoformat(), "number": number, "volume": volume}
     monkeypatch.setattr(press.edition, "build", build)
     monkeypatch.setattr(sources, "feed_problem", lambda source, when: None)
@@ -67,7 +67,7 @@ def test_posts_need_the_page_token(client):
 
 
 def test_bad_settings_show_a_message_and_keep_input(client):
-    r = client.post("/settings", headers=AUTH, data={**FORM, "time": "99:99", "title": "<b>x", "token": token(client)})
+    r = client.post("/settings", headers=AUTH, data={**FORM, "time_1": "99:99", "title": "<b>x", "token": token(client)})
     assert r.status_code == 400 and "99:99" in r.text and "<b>x" not in r.text
 
 
@@ -87,18 +87,18 @@ def test_feed_problem_is_shown_when_saving(client, paper, monkeypatch):
 
 
 def test_issue_dates_cannot_be_paths(client):
-    for bad in ("..%2f..%2fsettings", "nope", "2026-13-40", "2026-12-24"):
+    for bad in ("..%2f..%2fsettings", "nope", "2026-13-40", "2026-12-24", "2026-12-25-9", "2026-12-25-0800x"):
         assert client.get(f"/issue/{bad}", headers=AUTH).status_code == 404
 
 
-def test_prints_once_a_day_after_delivery_time(paper, settings, now):
+def test_prints_once_after_the_printing_time(paper, settings, now):
     assert not paper.tick(now)  # not set up yet
     paper.save_settings(settings)
     assert not paper.tick(now - timedelta(minutes=1))
     assert paper.tick(now)
     assert not paper.tick(now + timedelta(hours=3))
     assert paper.tick(now + timedelta(days=1))
-    assert [paper.issue(d)["number"] for d in paper.dates()] == [2, 1]
+    assert [paper.issue(d)["number"] for d in paper.ids()] == [2, 1]
 
 
 def test_reprinting_keeps_the_issue_number(paper, settings, now):
@@ -112,7 +112,7 @@ def test_email_failure_keeps_the_issue(paper, settings, now, monkeypatch):
     def down(*a): raise OSError("password in here")
     monkeypatch.setattr(mailer, "send", down)
     assert paper.tick(now)
-    issue = paper.issue("2026-12-25")
+    issue = paper.issue("2026-12-25-0800")
     assert any("email" in m.lower() for m in issue["missing"]) and "password" not in str(issue["missing"])
 
 
@@ -125,7 +125,7 @@ def test_email_has_text_html_and_picture():
 
 def test_save_and_print_makes_a_new_issue(client, paper):
     r = client.post("/settings", headers=AUTH, data={**FORM, "skip_promos": "on", "print": "1", "token": token(client)})
-    assert r.status_code == 302 and paper.dates() and paper.settings.skip_promos
+    assert r.status_code == 302 and paper.ids() and paper.settings.skip_promos
 
 
 def test_mail_stories_have_an_open_email_link(client):
@@ -165,14 +165,14 @@ def test_old_issues_are_deleted_and_numbers_go_on(paper, settings, now):
     paper.save_settings(replace(settings, keep_days=30))
     for days in (0, 1, 40):
         assert paper.tick(now + timedelta(days=days))
-    assert [paper.issue(d)["number"] for d in paper.dates()] == [3]
+    assert [paper.issue(d)["number"] for d in paper.ids()] == [3]
 
 
 def test_every_issue_is_kept_by_default(paper, settings, now):
     paper.save_settings(settings)
     for days in (0, 400):
         paper.tick(now + timedelta(days=days))
-    assert [(i["number"], i["volume"]) for i in map(paper.issue, paper.dates())] == [(2, 3), (1, 1)]
+    assert [(i["number"], i["volume"]) for i in map(paper.issue, paper.ids())] == [(2, 3), (1, 1)]
 
 
 def test_health_notices_a_stuck_clock(client, paper):
@@ -245,3 +245,42 @@ def test_fonts_and_pictures_come_from_the_app(client):
 def test_first_start_makes_the_data_folder(tmp_path):
     create_app(Press(tmp_path / "new" / "data", Secrets(password="long-enough")))
     assert (tmp_path / "new" / "data" / "login.key").exists()
+
+
+def test_several_issues_a_day(paper, client, settings, now):
+    paper.save_settings(replace(settings, times=["08:00", "14:00", "21:00"]))
+    printed = [paper.tick(now + timedelta(hours=h)) for h in (0, 1, 6, 7, 13, 15)]
+    assert printed == [True, False, True, False, True, False]
+    assert paper.ids() == ["2026-12-25-2100", "2026-12-25-1400", "2026-12-25-0800"]
+    assert [paper.issue(i)["number"] for i in paper.ids()] == [3, 2, 1]
+    page = client.get("/archive", headers=AUTH).text
+    assert "/issue/2026-12-25-1400" in page and "2:00 PM" in page
+    assert "2:00 PM edition" in client.get("/issue/2026-12-25-1400", headers=AUTH).text
+
+
+def test_missed_issues_are_not_printed_late_one_by_one(paper, settings, now):
+    paper.save_settings(replace(settings, times=["08:00", "14:00", "21:00"]))
+    assert paper.tick(now + timedelta(hours=14)) and not paper.tick(now + timedelta(hours=14))
+    assert paper.ids() == ["2026-12-25-2100"]
+
+
+def test_printing_before_the_first_time_does_not_replace_the_morning_issue(paper, settings, now):
+    paper.save_settings(settings)
+    paper.print_issue(now - timedelta(hours=2))
+    assert paper.tick(now) and len(paper.ids()) == 2
+
+
+def test_issues_from_the_one_a_day_version_still_open(paper, client, settings, now):
+    paper.save_settings(settings)
+    paper.issues.mkdir(parents=True, exist_ok=True)
+    old = {k: v for k, v in sample_edition().items() if k not in ("time", "stocks", "stocks_from")}
+    (paper.issues / "2026-12-25.json").write_text(press.json.dumps(old), encoding="utf-8")
+    assert not paper.tick(now)  # that morning was already printed
+    assert client.get("/issue/2026-12-25", headers=AUTH).status_code == 200 and "/issue/2026-12-25" in client.get("/archive", headers=AUTH).text
+    assert paper.tick(now + timedelta(days=1)) and paper.issue("2026-12-26-0800")["number"] == 2
+
+
+def test_unknown_stock_and_missing_key_are_explained(client, paper, monkeypatch):
+    monkeypatch.setattr(sources, "stocks", lambda s, key: ([], ["NOPE"]))
+    r = client.post("/settings", headers=AUTH, data={**FORM, "stocks": "nope", "stocks_from": "finnhub", "token": token(client)})
+    assert "No price was found for NOPE" in r.text and "FINNHUB_API_KEY" in r.text and paper.settings.stocks_from == "yahoo"

@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from datetime import timedelta
 
 from morning_paper import edition, render, sources, writer
 from morning_paper.config import Inbox, Secrets, Settings
@@ -90,6 +91,8 @@ def test_everything_from_outside_is_escaped():
     e["missing"] = [bad]
     for s in [e["lead"], *e["mail"], *e["news"]]:
         s.update(headline=bad, summary=bad, source=bad, deck=bad)
+    for s in e["stocks"]:
+        s.update(symbol=bad, price=bad, link="javascript:alert(1)")
     for s in e["news"]:
         s["link"] = "javascript:alert(1)"
     for x in e["events"]:
@@ -123,3 +126,69 @@ def test_other_ai_failure_falls_back_and_says_so(monkeypatch, settings, now, mai
     monkeypatch.setattr(writer, "other", fail)
     e = edition.build(replace(settings, writer="other"), replace(SECRETS, ai_key="k"), now, number=1, volume=1)
     assert e["lead"]["headline"].startswith("Action required") and "without AI" in e["missing"][0]
+
+
+def ai(monkeypatch):
+    calls = []
+
+    def write(mails, *a, count):
+        calls.append(len(mails))
+        return {"lead": {"headline": f"AI lead {len(calls)}", "summary": "", "source": "x"}, "stories": [], "also": ""}
+    monkeypatch.setattr(writer, "other", write)
+    return calls
+
+
+def test_no_new_mail_reuses_the_mail_page_without_ai(monkeypatch, settings, now, mails):
+    stub(monkeypatch, mails)
+    calls, s, k = ai(monkeypatch), replace(settings, writer="other"), replace(SECRETS, ai_key="k")
+    first = edition.build(s, k, now, 1, 1)
+    monkeypatch.setattr(sources, "inbox", lambda i, now, skip: mails[:2])  # one was read, none are new
+    monkeypatch.setattr(sources, "feed", lambda f, now: [{"headline": "Fresh news", "summary": "", "source": "G", "link": "https://news.example/2"}])
+    second = edition.build(s, k, now + timedelta(hours=6), 2, 1, json.loads(json.dumps(first)))
+    third = edition.build(s, k, now + timedelta(hours=13), 3, 1, second)
+    assert calls == [2 + 1] and third["lead"] == first["lead"] and third["news"][0]["headline"] == "Fresh news"
+    assert "No new mail since 8:00 AM, so" in render.html(third, Settings(), "p.png") and "No new mail" not in render.html(first, Settings(), "p.png")
+
+
+def test_mail_is_written_again_when_it_should_be(monkeypatch, settings, now, mails):
+    stub(monkeypatch, mails)
+    calls, s, k = ai(monkeypatch), replace(settings, writer="other"), replace(SECRETS, ai_key="k")
+    first = edition.build(s, k, now, 1, 1)
+    edition.build(replace(s, mail_count=20), k, now, 2, 1, first)
+    edition.build(s, k, now + timedelta(hours=49), 2, 1, first)
+    monkeypatch.setattr(sources, "inbox", lambda i, now, skip: mails + [{**mails[1], "key": "new"}])
+    edition.build(s, k, now, 2, 1, first)
+    assert len(calls) == 4
+
+
+def test_a_failed_ai_is_tried_again(monkeypatch, settings, now, mails):
+    stub(monkeypatch, mails)
+    s, k = replace(settings, writer="other"), replace(SECRETS, ai_key="k")
+    monkeypatch.setattr(writer, "other", fail)
+    first = edition.build(s, k, now, 1, 1)
+    calls = ai(monkeypatch)
+    assert edition.build(s, k, now, 2, 1, first)["lead"]["headline"] == "AI lead 1" and calls
+
+
+def test_news_lead_is_not_kept_as_old_mail(monkeypatch, settings, now):
+    stub(monkeypatch, [])
+    first = edition.build(settings, SECRETS, now, 1, 1)
+    monkeypatch.setattr(sources, "feed", lambda f, now: [{"headline": "Later", "summary": "", "source": "G", "link": "https://news.example/2"}])
+    assert edition.build(settings, SECRETS, now, 2, 1, first)["lead"]["headline"] == "Later"
+
+
+def test_a_lot_of_mail_gets_its_own_section():
+    e = sample_edition()
+    assert "More Mail" not in render.html(e, Settings(), "p.png")
+    e["mail"] = [{**e["mail"][0], "headline": f"Message {n}."} for n in range(29)]
+    page = render.html(e, Settings(), "p.png")
+    assert "More Mail" in page and all(page.count(f"Message {n}.") == 1 for n in range(29)) and len(page.encode()) < 100_000
+
+
+def test_stocks_are_shown_and_missing_ones_named(monkeypatch, settings, now, mails):
+    stub(monkeypatch, mails)
+    monkeypatch.setattr(sources, "stocks", lambda s, key: ([{"symbol": "FERN", "price": "1,204.50", "change": -1.5, "link": ""}], ["NOPE"]))
+    e = edition.build(replace(settings, stocks=["FERN", "NOPE"]), SECRETS, now, 1, 1)
+    page = render.html(e, Settings(), "p.png")
+    assert "FERN" in page and "▼ 1.50%" in page and "Yahoo Finance" in page and "No stock price for NOPE" in page
+    assert "FERN 1,204.50 (-1.50%)" in render.text(e)

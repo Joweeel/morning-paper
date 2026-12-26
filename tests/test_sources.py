@@ -128,3 +128,29 @@ def test_gmail_skips_promotions_and_links_to_the_message(now):
 def test_other_mail_servers_get_no_link(now):
     imap = FakeImap([(now, make_mail("Hi", "x"))])
     assert sources.inbox(Inbox("P", "imap.other.example", "u", "p"), now, connect=lambda h: imap)[0]["link"] == ""
+
+
+def test_stock_prices_from_each_source(settings):
+    from dataclasses import replace
+    asked = []
+
+    def get(url, headers=None):
+        asked.append((url, headers))
+        if "NOPE" in url:
+            raise OSError("404")
+        if "yahoo" in url:
+            return b'{"chart": {"result": [{"meta": {"regularMarketPrice": 1210, "chartPreviousClose": 1100}}]}}'
+        if "cnbc" in url:
+            return b'{"FormattedQuoteResult": {"FormattedQuote": [{"last": "1,210.00", "change_pct": "+10.00%"}]}}'
+        return b'{"c": 1210, "dp": 10}'
+
+    for name in ("yahoo", "cnbc", "finnhub"):
+        quotes, unknown = sources.stocks(replace(settings, stocks=["^GSPC", "NOPE"], stocks_from=name), "secret", get)
+        assert (quotes[0]["symbol"], quotes[0]["price"], quotes[0]["change"]) == ("^GSPC", "1,210.00", 10.0) and unknown == ["NOPE"]
+    assert not any("secret" in url for url, _ in asked) and asked[-1][1] == {"X-Finnhub-Token": "secret"}
+
+
+def test_each_message_keeps_the_same_key(now):
+    first, second = make_mail("Hi", "x", Message_ID="<1@x.example>"), make_mail("Hi", "x", Message_ID="<2@x.example>")
+    read = lambda *m: [x["key"] for x in sources.inbox(Inbox("I", "h", "u", "p"), now, connect=lambda h: FakeImap([(now, r) for r in m]))]
+    assert read(first) == read(first) and len(set(read(first, second))) == 2
